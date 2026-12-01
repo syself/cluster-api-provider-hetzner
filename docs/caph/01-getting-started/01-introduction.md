@@ -35,7 +35,7 @@ This provider's versions can install and manage the following versions of Kubern
 | Kubernetes 1.34.x | ✅                        | ✅                        |
 | Kubernetes 1.35.x | ❔                        | ✅                        |
 | Kubernetes 1.36.x | ❔                        | ✅                        |
-| Kubernetes 1.37.x | ❔                        | ❔                        |
+| Kubernetes 1.37.x | ❔                        | ✅                        |
 
 Test status:
 
