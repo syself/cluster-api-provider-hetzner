@@ -1181,7 +1181,7 @@ var _ = Describe("actionPreparing", func() {
 
 		Expect(service.actionPreparing(context.Background())).To(BeAssignableToTypeOf(actionComplete{}))
 
-		// rebootTypeAfterTimeout picks sw from the new list. With the old list it would pick power_long.
+		// rebootAndErrorTypeAfterTimeout picks sw from the new list. With the old list it would pick power_long.
 		Expect(host.Spec.Status.RebootTypes).To(Equal([]infrav1.RebootType{
 			infrav1.RebootTypeSoftware,
 			infrav1.RebootTypeHardware,
