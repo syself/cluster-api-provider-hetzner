@@ -41,8 +41,8 @@ func TestHealthCheckDiffers(t *testing.T) {
 			want:    false,
 		},
 		{
-			name:     "matching https readyz check",
-			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "https", Port: servicePort, HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/readyz", TLS: true}},
+			name:     "https readyz check matches when the load balancer reports it as http with TLS",
+			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "http", Port: servicePort, HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/readyz", TLS: true}},
 			desired:  &infrav1.LoadBalancerHealthCheckSpec{Protocol: "https", Path: ptr.To("/readyz")},
 			want:     false,
 		},
@@ -54,13 +54,13 @@ func TestHealthCheckDiffers(t *testing.T) {
 		},
 		{
 			name:     "path change",
-			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "https", Port: servicePort, HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/healthz", TLS: true}},
+			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "http", Port: servicePort, HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/healthz", TLS: true}},
 			desired:  &infrav1.LoadBalancerHealthCheckSpec{Protocol: "https", Path: ptr.To("/readyz")},
 			want:     true,
 		},
 		{
 			name:     "tls flips when https desired but observed is plain http",
-			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "https", Port: servicePort, HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/readyz", TLS: false}},
+			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "http", Port: servicePort, HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/readyz", TLS: false}},
 			desired:  &infrav1.LoadBalancerHealthCheckSpec{Protocol: "https", Path: ptr.To("/readyz")},
 			want:     true,
 		},
@@ -78,7 +78,7 @@ func TestHealthCheckDiffers(t *testing.T) {
 		},
 		{
 			name:     "status codes differ",
-			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "https", Port: servicePort, HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/readyz", TLS: true, StatusCodes: []string{"2??"}}},
+			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "http", Port: servicePort, HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/readyz", TLS: true, StatusCodes: []string{"2??"}}},
 			desired:  &infrav1.LoadBalancerHealthCheckSpec{Protocol: "https", Path: ptr.To("/readyz"), StatusCodes: []string{"200"}},
 			want:     true,
 		},
@@ -102,8 +102,8 @@ func TestHealthCheckAddOpts(t *testing.T) {
 	if got == nil {
 		t.Fatal("healthCheckAddOpts() = nil, want opts")
 	}
-	if string(got.Protocol) != "https" {
-		t.Errorf("Protocol = %q, want https", got.Protocol)
+	if string(got.Protocol) != "http" {
+		t.Errorf("Protocol = %q, want http, because the API takes an https check as http with TLS", got.Protocol)
 	}
 	if got.Port == nil || *got.Port != 6443 {
 		t.Errorf("Port = %v, want the service port 6443", got.Port)
@@ -167,8 +167,8 @@ func TestHealthCheckCreateOpts(t *testing.T) {
 	if got == nil {
 		t.Fatal("healthCheckCreateOpts() = nil, want opts")
 	}
-	if string(got.Protocol) != "https" {
-		t.Errorf("Protocol = %q, want https", got.Protocol)
+	if string(got.Protocol) != "http" {
+		t.Errorf("Protocol = %q, want http, because the API takes an https check as http with TLS", got.Protocol)
 	}
 	if got.Port == nil || *got.Port != 6443 {
 		t.Errorf("Port = %v, want the service port 6443", got.Port)
@@ -246,6 +246,12 @@ func TestHealthCheckMigratesToHTTP(t *testing.T) {
 			want:     false,
 		},
 		{
+			name:     "https observed as http with TLS is not a migration",
+			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "http", HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/readyz", TLS: true}},
+			desired:  &infrav1.LoadBalancerHealthCheckSpec{Protocol: "https", Path: ptr.To("/readyz")},
+			want:     false,
+		},
+		{
 			name:     "http to https stays within http and is not gated as a tcp migration",
 			observed: hcloud.LoadBalancerServiceHealthCheck{Protocol: "http", HTTP: &hcloud.LoadBalancerServiceHealthCheckHTTP{Path: "/readyz"}},
 			desired:  &infrav1.LoadBalancerHealthCheckSpec{Protocol: "https", Path: ptr.To("/readyz")},
@@ -272,8 +278,8 @@ func TestHealthCheckUpdateOpts(t *testing.T) {
 	if got == nil {
 		t.Fatal("healthCheckUpdateOpts() = nil, want opts")
 	}
-	if string(got.Protocol) != "https" {
-		t.Errorf("Protocol = %q, want https", got.Protocol)
+	if string(got.Protocol) != "http" {
+		t.Errorf("Protocol = %q, want http, because the API takes an https check as http with TLS", got.Protocol)
 	}
 	if got.Port == nil || *got.Port != 8443 {
 		t.Errorf("Port = %v, want the explicit 8443", got.Port)

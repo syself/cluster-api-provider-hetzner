@@ -612,8 +612,9 @@ func healthCheckOptsFromSpec(hc *infrav1.LoadBalancerHealthCheckSpec, servicePor
 		port = *hc.Port
 	}
 
+	protocol, tls := healthCheckProtocolFromSpec(hc.Protocol)
 	opts := &healthCheckOpts{
-		Protocol: hcloud.LoadBalancerServiceProtocol(hc.Protocol),
+		Protocol: protocol,
 		Port:     &port,
 		Retries:  hc.Retries,
 	}
@@ -626,7 +627,6 @@ func healthCheckOptsFromSpec(hc *infrav1.LoadBalancerHealthCheckSpec, servicePor
 		opts.Timeout = &timeout
 	}
 	if isHTTPHealthCheck(hc.Protocol) {
-		tls := hc.Protocol == "https"
 		opts.Domain = hc.Domain
 		opts.Path = hc.Path
 		opts.Response = hc.Response
@@ -649,7 +649,8 @@ func healthCheckDiffers(observed hcloud.LoadBalancerServiceHealthCheck, desired 
 	if desired.Port != nil {
 		wantPort = *desired.Port
 	}
-	if string(observed.Protocol) != desired.Protocol || observed.Port != wantPort {
+	wantProtocol, wantTLS := healthCheckProtocolFromSpec(desired.Protocol)
+	if observed.Protocol != wantProtocol || observed.Port != wantPort {
 		return true
 	}
 	if desired.IntervalSeconds != nil && observed.Interval != time.Duration(*desired.IntervalSeconds)*time.Second {
@@ -662,7 +663,7 @@ func healthCheckDiffers(observed hcloud.LoadBalancerServiceHealthCheck, desired 
 		return true
 	}
 	if isHTTPHealthCheck(desired.Protocol) {
-		if observed.HTTP == nil || observed.HTTP.TLS != (desired.Protocol == "https") {
+		if observed.HTTP == nil || observed.HTTP.TLS != wantTLS {
 			return true
 		}
 		if desired.Path != nil && observed.HTTP.Path != *desired.Path {
@@ -682,6 +683,16 @@ func healthCheckDiffers(observed hcloud.LoadBalancerServiceHealthCheck, desired 
 		}
 	}
 	return false
+}
+
+// healthCheckProtocolFromSpec returns the health check protocol the Hetzner API expects for
+// specProtocol, and whether the check uses TLS. The API accepts only tcp and http as a health
+// check protocol. An https check is sent as http with TLS, and the API reports it back the same way.
+func healthCheckProtocolFromSpec(specProtocol string) (protocol hcloud.LoadBalancerServiceProtocol, tls bool) {
+	if specProtocol == string(hcloud.LoadBalancerServiceProtocolHTTPS) {
+		return hcloud.LoadBalancerServiceProtocolHTTP, true
+	}
+	return hcloud.LoadBalancerServiceProtocol(specProtocol), false
 }
 
 // isHTTPHealthCheck reports whether the protocol is one that sends an HTTP request.
