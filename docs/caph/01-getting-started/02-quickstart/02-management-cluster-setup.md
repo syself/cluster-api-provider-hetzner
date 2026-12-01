@@ -46,6 +46,10 @@ For production use, a “real” Kubernetes cluster should be used with appropri
 
 [kind](https://kind.sigs.k8s.io/) can be used for creating a local Kubernetes cluster for development environments or for the creation of a temporary bootstrap cluster used to provision a target management cluster on the selected infrastructure provider.
 
+```shell
+kind create cluster
+```
+
 ---
 
 ## Install Clusterctl and initialize Management Cluster
