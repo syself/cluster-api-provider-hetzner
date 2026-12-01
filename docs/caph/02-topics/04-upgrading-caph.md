@@ -26,15 +26,15 @@ Is clusterctl still up to date?
 ```console
 $ clusterctl version -oyaml
 clusterctl:
-  buildDate: "2024-04-09T17:23:12Z"
+  buildDate: "2026-04-28T10:09:45Z"
   compiler: gc
-  gitCommit: c9136af030eaba5deed7be5ca9f6c3f5e6d69334
+  gitCommit: 16d0a6538ef0d519cfe42603d895448fb8a7602e
   gitTreeState: clean
-  gitVersion: v1.7.0-rc.1
-  goVersion: go1.21.9
+  gitVersion: v1.13.1
+  goVersion: go1.25.9
   major: "1"
-  minor: "7"
-  platform: linux/amd64
+  minor: "13"
+  platform: darwin/arm64
 ```
 
 You can see the current version here:
@@ -60,7 +60,7 @@ NAME                     NAMESPACE                           TYPE               
 bootstrap-kubeadm        capi-kubeadm-bootstrap-system       BootstrapProvider        v1.12.7            v1.13.4
 control-plane-kubeadm    capi-kubeadm-control-plane-system   ControlPlaneProvider     v1.12.7            v1.13.4
 cluster-api              capi-system                         CoreProvider             v1.12.7            v1.13.4
-infrastructure-hetzner   caph-system                         InfrastructureProvider   v1.0.7           Already up to date
+infrastructure-hetzner   caph-system                         InfrastructureProvider   v1.1.12           Already up to date
 
 You can now apply the upgrade by executing the following command:
 
@@ -107,13 +107,13 @@ You can find the latest version of CAPH here:
 <https://github.com/syself/cluster-api-provider-hetzner/tags>
 
 ```console
-$ clusterctl upgrade apply --infrastructure=hetzner:v1.0.1
+$ clusterctl upgrade apply --infrastructure=hetzner:v1.1.13
 Checking cert-manager version...
 Cert-manager is already up to date
 Performing upgrade...
 Scaling down Provider="infrastructure-hetzner" Version="" Namespace="caph-system"
 Deleting Provider="infrastructure-hetzner" Version="" Namespace="caph-system"
-Installing Provider="infrastructure-hetzner" Version="v1.0.1" TargetNamespace="caph-system"
+Installing Provider="infrastructure-hetzner" Version="v1.1.13" TargetNamespace="caph-system"
 ```
 
 After the upgrade, you'll notice the new pod spinning up the `caph-system` namespace.
@@ -125,7 +125,7 @@ caph-controller-manager-85fcb6ffcb-4sj6d   1/1     Running   0          79s
 ```
 
 > [!NOTE]
-> Please note that `clusterctl` doesn't support pre-release of GitHub by default so if you want to use a pre-release, you'll have to specify the version such as `hetzner:v1.0.1`
+> Please note that `clusterctl` doesn't support pre-release of GitHub by default so if you want to use a pre-release, you'll have to specify the version such as `hetzner:v1.1.0-alpha.6`
 
 ## Check your cluster
 
