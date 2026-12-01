@@ -13,7 +13,7 @@ ProviderID set by controller.
 </PropField>
 
 <PropField name="template.spec.type" type="string" required={true}>
-Desired server type of server in Hetzner's Cloud API. Example: cpx11.
+Desired server type of server in Hetzner's Cloud API. Example: cpx22.
 </PropField>
 
 <PropField name="template.spec.imageName" type="string" required={true}>
