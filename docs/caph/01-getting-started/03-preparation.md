@@ -94,7 +94,7 @@ export CLUSTER_NAME="my-cluster"
 export HCLOUD_REGION="fsn1"
 export CONTROL_PLANE_MACHINE_COUNT=3
 export WORKER_MACHINE_COUNT=3
-export KUBERNETES_VERSION=1.31.6
+export KUBERNETES_VERSION=1.37.0
 export HCLOUD_CONTROL_PLANE_MACHINE_TYPE=cpx31
 export HCLOUD_WORKER_MACHINE_TYPE=cpx31
 ```
@@ -116,7 +116,7 @@ Required Variables:
 Optional Variables:
   - CLUSTER_NAME                 (defaults to hetzner-cluster)
   - CONTROL_PLANE_MACHINE_COUNT  (defaults to 3)
-  - KUBERNETES_VERSION           (defaults to 1.31.6)
+  - KUBERNETES_VERSION           (defaults to 1.37.0)
   - WORKER_MACHINE_COUNT         (defaults to 3)
 ```
 
