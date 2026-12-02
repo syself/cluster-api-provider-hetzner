@@ -80,6 +80,42 @@ func Test_statusAddresses(t *testing.T) {
 	}
 }
 
+func Test_statusAddressesPrivateOnlyServer(t *testing.T) {
+	server := newTestServer()
+	server.PublicNet.IPv4.IP = nil
+	server.PublicNet.IPv6.IP = nil
+
+	addresses := statusAddresses(server)
+
+	require.Equal(t, []clusterv1beta1.MachineAddress{
+		{
+			Type:    clusterv1beta1.MachineInternalIP,
+			Address: "10.0.0.2",
+		},
+	}, addresses)
+}
+
+func Test_statusAddressesMalformedIPv6(t *testing.T) {
+	server := newTestServer()
+
+	// statusAddresses increments the last byte of the IPv6 address, which needs 16 bytes.
+	// A shorter address must be skipped instead of causing a panic.
+	server.PublicNet.IPv6.IP = net.IP{1, 2, 3}
+
+	addresses := statusAddresses(server)
+
+	require.Equal(t, []clusterv1beta1.MachineAddress{
+		{
+			Type:    clusterv1beta1.MachineExternalIP,
+			Address: "1.2.3.4",
+		},
+		{
+			Type:    clusterv1beta1.MachineInternalIP,
+			Address: "10.0.0.2",
+		},
+	}, addresses)
+}
+
 type testCaseStatusFromHCloudServer struct {
 	isControlPlane bool
 	expectedOutput map[string]string
@@ -96,9 +132,9 @@ var _ = DescribeTable("createLabels",
 		capiMachine := clusterv1.Machine{}
 
 		if tc.isControlPlane {
-			// set label on capi machine to mark it as control plane
-			capiMachine.Labels = make(map[string]string)
-			capiMachine.Labels[clusterv1.MachineControlPlaneLabel] = "control-plane"
+			// set label on hcloud machine to mark it as control plane
+			hcloudMachine.Labels = make(map[string]string)
+			hcloudMachine.Labels[clusterv1.MachineControlPlaneLabel] = ""
 		}
 
 		service := Service{
@@ -1737,6 +1773,10 @@ var _ = Describe("Reconcile", func() {
 				ID:     1,
 				Name:   "my-machine",
 				Status: hcloud.ServerStatusInitializing,
+				// The public IPv4 is needed, because provisioning connects to the server via ssh.
+				PublicNet: hcloud.ServerPublicNet{
+					IPv4: hcloud.ServerPublicNetIPv4{IP: net.ParseIP("1.2.3.4")},
+				},
 			},
 			Action: &hcloud.Action{ID: 998877},
 		}, nil)
@@ -2420,8 +2460,8 @@ var _ = Describe("handleOperatingSystemRunning", func() {
 		server.PublicNet.IPv4.IP = net.ParseIP("1.2.3.4")
 		service.scope.SetProviderID(server.ID)
 
-		// Mark capi Machine as control plane so the load balancer branch runs.
-		service.scope.Machine.Labels = map[string]string{
+		// Mark the HCloudMachine as control plane so the load balancer branch runs.
+		service.scope.HCloudMachine.Labels = map[string]string{
 			clusterv1.MachineControlPlaneLabel: "",
 		}
 
