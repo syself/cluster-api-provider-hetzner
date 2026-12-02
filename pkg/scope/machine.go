@@ -30,7 +30,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1beta1 "sigs.k8s.io/cluster-api/api/core/v1beta1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-	"sigs.k8s.io/cluster-api/util"
 	v1beta1conditions "sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions"
 	v1beta2conditions "sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions/v1beta2"
 	v1beta1patch "sigs.k8s.io/cluster-api/util/deprecated/v1beta1/patch"
@@ -45,7 +44,13 @@ import (
 // MachineScopeParams defines the input parameters used to create a new Scope.
 type MachineScopeParams struct {
 	ClusterScopeParams
-	Machine          *clusterv1.Machine
+
+	// Machine is the CAPI Machine that owns the HCloudMachine. It is nil only if the
+	// HCloudMachine is being deleted and has no owner CAPI Machine, for example after the
+	// CAPI Machine was force deleted. Only the code that deletes the HCloudMachine has to
+	// handle a nil Machine.
+	Machine *clusterv1.Machine
+
 	HCloudMachine    *infrav1.HCloudMachine
 	SSHClientFactory sshclient.Factory
 }
@@ -68,11 +73,11 @@ var (
 // NewMachineScope creates a new Scope from the supplied parameters.
 // This is meant to be called for each reconcile iteration.
 func NewMachineScope(params MachineScopeParams) (*MachineScope, error) {
-	if params.Machine == nil {
-		return nil, errors.New("failed to generate new scope from nil Machine")
-	}
 	if params.HCloudMachine == nil {
 		return nil, errors.New("failed to generate new scope from nil HCloudMachine")
+	}
+	if params.Machine == nil && params.HCloudMachine.DeletionTimestamp.IsZero() {
+		return nil, errors.New("failed to generate new scope from nil Machine")
 	}
 
 	cs, err := NewClusterScope(params.ClusterScopeParams)
@@ -96,7 +101,11 @@ func NewMachineScope(params MachineScopeParams) (*MachineScope, error) {
 // MachineScope defines the basic context for an actuator to operate upon.
 type MachineScope struct {
 	ClusterScope
-	Machine          *clusterv1.Machine
+
+	// Machine is the CAPI Machine that owns the HCloudMachine. See
+	// MachineScopeParams.Machine for when it is nil.
+	Machine *clusterv1.Machine
+
 	HCloudMachine    *infrav1.HCloudMachine
 	SSHClientFactory sshclient.Factory
 }
@@ -133,9 +142,10 @@ func (m *MachineScope) Close(ctx context.Context) error {
 	return m.patchHelper.Patch(ctx, m.HCloudMachine, machinePatchOpts()...)
 }
 
-// IsControlPlane returns true if the machine is a control plane.
+// IsControlPlane returns true if the HCloudMachine has the control plane label.
 func (m *MachineScope) IsControlPlane() bool {
-	return util.IsControlPlaneMachine(m.Machine)
+	_, ok := m.HCloudMachine.Labels[clusterv1.MachineControlPlaneLabel]
+	return ok
 }
 
 // Name returns the HCloudMachine name.
