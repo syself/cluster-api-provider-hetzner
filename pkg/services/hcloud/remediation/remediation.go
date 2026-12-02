@@ -59,6 +59,15 @@ func (s *Service) Reconcile(ctx context.Context) (reconcile.Result, error) {
 		return reconcile.Result{}, nil
 	}
 
+	// Node is gone, so a reboot won't help. Skip reboot and mark the machine for deletion by CAPI.
+	if conditions.GetReason(s.scope.Machine, clusterv1.MachineHealthCheckSucceededCondition) == clusterv1.MachineHealthCheckNodeDeletedReason {
+		err := s.setOwnerRemediatedConditionToFailed(ctx, "exit remediation because Node is missing (no reboot performed)")
+		if err != nil {
+			return reconcile.Result{}, fmt.Errorf("setOwnerRemediatedConditionToFailed failed: %w", err)
+		}
+		return reconcile.Result{}, nil
+	}
+
 	var server *hcloud.Server
 	if s.scope.HCloudMachine.Spec.ProviderID != nil {
 		var err error
@@ -149,7 +158,7 @@ func (s *Service) handlePhaseRunning(ctx context.Context, server *hcloud.Server)
 	// if server has never been remediated, then do that now
 	if s.scope.HCloudRemediation.Status.LastRemediated == nil {
 		if err := s.scope.HCloudClient.RebootServer(ctx, server); err != nil {
-			hcloudutil.HandleRateLimitExceeded(s.scope.HCloudMachine, err, "RebootServer")
+			hcloudutil.HandleRateLimitExceeded(s.scope.HCloudRemediation, err, "RebootServer")
 			record.Warn(s.scope.HCloudRemediation, "FailedRebootServer", err.Error())
 			return reconcile.Result{}, fmt.Errorf("failed to reboot server %s with ID %d: %w", server.Name, server.ID, err)
 		}
@@ -174,7 +183,7 @@ func (s *Service) handlePhaseRunning(ctx context.Context, server *hcloud.Server)
 
 	// remediate now
 	if err := s.scope.HCloudClient.RebootServer(ctx, server); err != nil {
-		hcloudutil.HandleRateLimitExceeded(s.scope.HCloudMachine, err, "RebootServer")
+		hcloudutil.HandleRateLimitExceeded(s.scope.HCloudRemediation, err, "RebootServer")
 		record.Warn(s.scope.HCloudRemediation, "FailedRebootServer", err.Error())
 		return reconcile.Result{}, fmt.Errorf("failed to reboot server %s with ID %d: %w", server.Name, server.ID, err)
 	}
@@ -226,7 +235,7 @@ func (s *Service) findServer(ctx context.Context) (*hcloud.Server, error) {
 
 	server, err := s.scope.HCloudClient.GetServer(ctx, serverID)
 	if err != nil {
-		hcloudutil.HandleRateLimitExceeded(s.scope.HCloudMachine, err, "GetServer")
+		hcloudutil.HandleRateLimitExceeded(s.scope.HCloudRemediation, err, "GetServer")
 		return nil, fmt.Errorf("failed to get server: %w", err)
 	}
 
