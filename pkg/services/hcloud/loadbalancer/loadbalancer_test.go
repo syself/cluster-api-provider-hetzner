@@ -37,6 +37,7 @@ import (
 	infrav1 "github.com/syself/cluster-api-provider-hetzner/api/v1beta1"
 	"github.com/syself/cluster-api-provider-hetzner/pkg/scope"
 	fakehcloudclient "github.com/syself/cluster-api-provider-hetzner/pkg/services/hcloud/client/fake"
+	hcloudmocks "github.com/syself/cluster-api-provider-hetzner/pkg/services/hcloud/client/mocks"
 )
 
 var _ = Describe("Loadbalancer", func() {
@@ -517,6 +518,43 @@ var _ = Describe("reconcileServices health check migration", func() {
 		Expect(string(lb.Services[0].HealthCheck.Protocol)).To(Equal("http"))
 		Expect(lb.Services[0].HealthCheck.HTTP).NotTo(BeNil())
 		Expect(lb.Services[0].HealthCheck.HTTP.Path).To(Equal("/readyz"))
+	})
+
+	It("sends an https health check as http with TLS when it switches from tcp", func() {
+		svc, lb := newServiceWantingHTTPCheck(cpMachine("cp-1", true))
+		svc.scope.HetznerCluster.Spec.ControlPlaneLoadBalancer.HealthCheck.Protocol = "https"
+
+		res, err := svc.reconcileServices(context.Background(), lb)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(BeZero())
+
+		// The Hetzner API accepts only tcp and http as a health check protocol, and rejects https.
+		Expect(lb.Services).To(HaveLen(1))
+		Expect(string(lb.Services[0].HealthCheck.Protocol)).To(Equal("http"))
+		Expect(lb.Services[0].HealthCheck.HTTP).NotTo(BeNil())
+		Expect(lb.Services[0].HealthCheck.HTTP.TLS).To(BeTrue())
+		Expect(lb.Services[0].HealthCheck.HTTP.Path).To(Equal("/readyz"))
+	})
+
+	It("does not update a live https check that the load balancer reports as http with TLS", func() {
+		checkPort := 8443
+		path := "/readyz"
+		tlsOn := true
+		svc, lb := newServiceWithExistingCheck(&hcloud.LoadBalancerAddServiceOptsHealthCheck{
+			Protocol: hcloud.LoadBalancerServiceProtocolHTTP,
+			Port:     &checkPort,
+			HTTP:     &hcloud.LoadBalancerAddServiceOptsHealthCheckHTTP{Path: &path, TLS: &tlsOn},
+		})
+		svc.scope.HetznerCluster.Spec.ControlPlaneLoadBalancer.HealthCheck.Protocol = "https"
+		// A mock without expectations fails the test on any call, so this catches an update
+		// that would be sent on every reconcile.
+		hcloudClient := &hcloudmocks.Client{}
+		svc.scope.HCloudClient = hcloudClient
+
+		res, err := svc.reconcileServices(context.Background(), lb)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(BeZero())
+		hcloudClient.AssertExpectations(GinkgoT())
 	})
 
 	It("switches the health check from http back to tcp without waiting for the annotation", func() {
