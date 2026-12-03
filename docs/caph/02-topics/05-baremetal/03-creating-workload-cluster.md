@@ -23,8 +23,8 @@ The CCM is the "Cloud Controller" which runs in the workload-cluster. The most i
 The CCM calls the Hetzner APIs. To authenticate, it reads the credentials from a secret. This secret
 has to be in the workload cluster, when the CCM runs in the workload cluster. CAPH creates the
 secret and syncs the credentials specified in the management cluster to the workload cluster. In our
-default templates this secret is called `hetzner`. The upstream HCloud chart defaults to a secret
-called `hcloud`, so you need to override the secret references when installing the chart.
+default templates this secret is called `hcloud`. The default secret name in the Syself
+`ccm-hetzner` chart is `hetzner`. Set `secret.name=hcloud` when you install the chart.
 
 Important: CAPH and the CCM must both use the same ProviderID format for bare metal. Unfortunately
 (for historical reasons), there are two formats:
@@ -46,7 +46,23 @@ support both formats when the ProviderID is already set.
 This applies only to bare metal. HCloud nodes always use the format `hcloud://NNNN`.
 
 Since we have already created secret in hetzner robot, hcloud and ssh-keys as secret in management
-cluster, we can create a workload cluster. Generate the manifest by using `clusterctl generate`:
+cluster, we can create a workload cluster. First, set the variables that the template needs:
+
+```shell
+export HCLOUD_REGION="fsn1"
+export HCLOUD_CONTROL_PLANE_MACHINE_TYPE=cpx32
+export HCLOUD_WORKER_MACHINE_TYPE=cpx32
+export KUBERNETES_VERSION=v1.37.0
+export BAREMETAL_POOL=my-pool
+export WORKER_MACHINE_COUNT=1
+```
+
+`SSH_KEY_NAME` is already set from the management cluster setup. `BAREMETAL_POOL` must match the
+`baremetal-pool` label of your `HetznerBareMetalHost` objects. `WORKER_MACHINE_COUNT` sets the
+number of machines in both worker pools, `md-0` with HCloud servers and `md-1` with bare metal
+servers. Set it to the number of bare metal servers you prepared.
+
+Generate the manifest by using `clusterctl generate`:
 
 ```shell
 clusterctl generate cluster my-cluster --flavor hetzner-hcloud-control-planes > my-cluster.yaml
@@ -107,6 +123,7 @@ helm repo update syself
 
 helm upgrade --install ccm syself/ccm-hetzner --version 2.0.6 \
              --namespace kube-system \
+             --set secret.name=hcloud \
              --set-json 'extraEnvVars=[{"name":"HCLOUD_USE_HROBOT_PROVIDER_ID_FOR_BAREMETAL","value":"true"}]' \
              --kubeconfig workload-kubeconfig
 ```
@@ -118,18 +135,14 @@ Be sure that the HetznerCluster has the annotation
 
 For CNI, let's deploy cilium in the workload cluster that will facilitate the networking in the cluster.
 
-```console
-$ helm install cilium cilium/cilium --kubeconfig workload-kubeconfig
-NAME: cilium
-LAST DEPLOYED: Thu Apr  4 21:11:13 2024
-NAMESPACE: default
-STATUS: deployed
-REVISION: 1
-TEST SUITE: None
-NOTES:
-You have successfully installed Cilium with Hubble.
+```shell
+helm repo add cilium https://helm.cilium.io/
+helm repo update cilium
 
-For any further help, visit https://docs.cilium.io/en/v1.15/gettinghelp
+helm upgrade --install cilium cilium/cilium \
+             --namespace kube-system \
+             -f https://raw.githubusercontent.com/syself/cluster-api-provider-hetzner/main/templates/cilium/values.yaml \
+             --kubeconfig workload-kubeconfig
 ```
 
 ### Verifying the cluster
