@@ -173,7 +173,7 @@ The secret name and the tokens can also be customized in the cluster template.
 
 ## Creating Host Object In Management Cluster
 
-For using baremetal servers as nodes, you need to create a `HetznerBareMetalHost` object for each bare metal server that you bought and specify its server ID in the specs. Below is a sample manifest for HetznerBareMetalHost object.
+For using baremetal servers as nodes, you need to create a `HetznerBareMetalHost` object for each bare metal server that you bought and specify its server ID in the specs. Below is a sample manifest for HetznerBareMetalHost object. The cluster template only uses hosts whose `baremetal-pool` label matches the `BAREMETAL_POOL` variable. This guide uses `my-pool`.
 
 ```yaml
 apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
@@ -181,6 +181,8 @@ kind: HetznerBareMetalHost
 metadata:
   name: "caph-baremetal-server"
   namespace: default
+  labels:
+    baremetal-pool: my-pool
 spec:
   description: CAPH BareMetal Server
   serverID: <ID-of-your-server> # please check robot console
@@ -199,6 +201,8 @@ kind: HetznerBareMetalHost
 metadata:
   name: "caph-baremetal-server"
   namespace: default
+  labels:
+    baremetal-pool: my-pool
 spec:
   description: CAPH BareMetal Server
   serverID: <ID-of-your-server> # please check robot console
