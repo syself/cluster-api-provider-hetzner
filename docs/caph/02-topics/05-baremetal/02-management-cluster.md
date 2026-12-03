@@ -33,7 +33,7 @@ Have a question, bug, or feature request? Let us know! https://kind.sigs.k8s.io/
 After creating the bootstrap cluster, it is also required to have some variables exported and the name of the variables that needs to be exported can be known by running the following command:
 
 ```console
-export CAPH_VERSION="v1.1.13"
+export CAPH_VERSION="v1.1.14"
 clusterctl generate cluster my-cluster \
 --infrastructure hetzner:${CAPH_VERSION} \
 --list-variables \
@@ -74,7 +74,7 @@ Waiting for cert-manager to be available...
 Installing Provider="cluster-api" Version="v1.13.8" TargetNamespace="capi-system"
 Installing Provider="bootstrap-kubeadm" Version="v1.13.8" TargetNamespace="capi-kubeadm-bootstrap-system"
 Installing Provider="control-plane-kubeadm" Version="v1.13.8" TargetNamespace="capi-kubeadm-control-plane-system"
-Installing Provider="infrastructure-hetzner" Version="v1.1.13" TargetNamespace="caph-system"
+Installing Provider="infrastructure-hetzner" Version="v1.1.14" TargetNamespace="caph-system"
 
 Your management cluster has been initialized successfully!
 
@@ -132,8 +132,8 @@ sshKeys:
 
 In order for the provider integration hetzner to communicate with the Hetzner API ([HCloud API](https://docs.hetzner.cloud/) + [Robot API](https://robot.your-server.de/doc/webservice/en.html#preface)), we need to create secrets with the access data. The secret must be in the same namespace as the other CRs.
 
-We create two secrets named `hetzner` for Hetzner Cloud and Robot API access and `robot-ssh` for provisioning bare metal servers via SSH.
-The `hetzner` secret contains API token for hcloud token. It also contains username and password that is used to interact with robot API. `robot-ssh` secret contains the public-key, private-key and name of the ssh-key used for baremetal servers.
+We create two secrets named `hcloud` for Hetzner Cloud and Robot API access and `robot-ssh` for provisioning bare metal servers via SSH.
+The `hcloud` secret contains API token for hcloud token. It also contains username and password that is used to interact with robot API. `robot-ssh` secret contains the public-key, private-key and name of the ssh-key used for baremetal servers.
 
 ```shell
 export HCLOUD_TOKEN="<YOUR-TOKEN>"
@@ -152,7 +152,7 @@ export HETZNER_SSH_PRIV_PATH="<YOUR-SSH-PRIVATE-PATH>"
 - `HETZNER_SSH_PRIV_PATH`: The Path to your generated Private SSH Key. This is needed because CAPH uses this key to provision the node in Hetzner Dedicated.
 
 ```shell
-kubectl create secret generic hetzner --from-literal=hcloud=$HCLOUD_TOKEN --from-literal=robot-user=$HETZNER_ROBOT_USER --from-literal=robot-password=$HETZNER_ROBOT_PASSWORD
+kubectl create secret generic hcloud --from-literal=hcloud=$HCLOUD_TOKEN --from-literal=robot-user=$HETZNER_ROBOT_USER --from-literal=robot-password=$HETZNER_ROBOT_PASSWORD
 
 kubectl create secret generic robot-ssh --from-literal=sshkey-name=$SSH_KEY_NAME \
         --from-file=ssh-privatekey=$HETZNER_SSH_PRIV_PATH \
@@ -165,7 +165,7 @@ kubectl create secret generic robot-ssh --from-literal=sshkey-name=$SSH_KEY_NAME
 Patch the created secrets so that they get automatically moved to the target cluster later. The following command helps you do that:
 
 ```shell
-kubectl patch secret hetzner -p '{"metadata":{"labels":{"clusterctl.cluster.x-k8s.io/move":""}}}'
+kubectl patch secret hcloud -p '{"metadata":{"labels":{"clusterctl.cluster.x-k8s.io/move":""}}}'
 kubectl patch secret robot-ssh -p '{"metadata":{"labels":{"clusterctl.cluster.x-k8s.io/move":""}}}'
 ```
 
