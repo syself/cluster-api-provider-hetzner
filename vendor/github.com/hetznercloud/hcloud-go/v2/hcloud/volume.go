@@ -207,7 +207,7 @@ func (c *VolumeClient) Create(ctx context.Context, opts VolumeCreateOpts) (Volum
 		reqBody.Labels = &opts.Labels
 	}
 	if opts.Server != nil {
-		reqBody.Server = Ptr(opts.Server.ID)
+		reqBody.Server = new(opts.Server.ID)
 	}
 	if opts.Location != nil {
 		if opts.Location.ID != 0 || opts.Location.Name != "" {
@@ -305,9 +305,7 @@ func (c *VolumeClient) Detach(ctx context.Context, volume *Volume) (*Action, *Re
 
 	reqPath := fmt.Sprintf(opPath, volume.ID)
 
-	var reqBody schema.VolumeActionDetachVolumeRequest
-
-	respBody, resp, err := postRequest[schema.VolumeActionDetachVolumeResponse](ctx, c.client, reqPath, reqBody)
+	respBody, resp, err := postRequest[schema.VolumeActionDetachVolumeResponse](ctx, c.client, reqPath, nil)
 	if err != nil {
 		return nil, resp, err
 	}
