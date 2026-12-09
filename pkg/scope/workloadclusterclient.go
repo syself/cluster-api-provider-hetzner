@@ -23,6 +23,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util/secret"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -46,7 +47,40 @@ func workloadClientConfigFromKubeconfigSecret(ctx context.Context, logger logr.L
 	if !ok {
 		return nil, fmt.Errorf("missing key %q in secret data (WorkloadClientConfigFromKubeconfigSecret)", secret.KubeconfigDataName)
 	}
-	return clientcmd.NewClientConfigFromBytes(kubeconfigBytes)
+	config, err := clientcmd.Load(kubeconfigBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse kubeconfig in secret %s: %w", secretKey, err)
+	}
+	if err := validateWorkloadKubeconfig(config); err != nil {
+		return nil, fmt.Errorf("kubeconfig in secret %s is not supported: %w", secretKey, err)
+	}
+	// An empty context name means the current context of the kubeconfig.
+	return clientcmd.NewNonInteractiveClientConfig(*config, "", &clientcmd.ConfigOverrides{}, nil), nil
+}
+
+// validateWorkloadKubeconfig returns an error if the kubeconfig loads a credential from a file or
+// from a command. client-go would read that file or run that command inside the CAPH pod.
+func validateWorkloadKubeconfig(config *clientcmdapi.Config) error {
+	for name, authInfo := range config.AuthInfos {
+		switch {
+		case authInfo.TokenFile != "":
+			return fmt.Errorf("user %q: tokenFile is not supported, use token", name)
+		case authInfo.ClientCertificate != "":
+			return fmt.Errorf("user %q: client-certificate is not supported, use client-certificate-data", name)
+		case authInfo.ClientKey != "":
+			return fmt.Errorf("user %q: client-key is not supported, use client-key-data", name)
+		case authInfo.Exec != nil:
+			return fmt.Errorf("user %q: exec is not supported", name)
+		case authInfo.AuthProvider != nil:
+			return fmt.Errorf("user %q: auth-provider is not supported", name)
+		}
+	}
+	for name, cluster := range config.Clusters {
+		if cluster.CertificateAuthority != "" {
+			return fmt.Errorf("cluster %q: certificate-authority is not supported, use certificate-authority-data", name)
+		}
+	}
+	return nil
 }
 
 // WorkloadClusterClientFactory is an interface to get a new controller-runtime Client to access a
