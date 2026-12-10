@@ -32,6 +32,9 @@ tool github.com/vburenin/ifacemaker -f primary_ip.go -s PrimaryIPClient -i IPrim
 tool github.com/vburenin/ifacemaker -f zone.go -f zone_rrset.go -s ZoneClient -i IZoneClient -p hcloud -o zz_zone_client_iface.go
 tool github.com/vburenin/ifacemaker -f storage_box_type.go -s StorageBoxTypeClient -i IStorageBoxTypeClient -p hcloud -o zz_storage_box_type_client_iface.go
 tool github.com/vburenin/ifacemaker -f storage_box.go -f storage_box_snapshot.go -f storage_box_subaccount.go -s StorageBoxClient -i IStorageBoxClient -p hcloud -o zz_storage_box_client_iface.go
+tool github.com/vburenin/ifacemaker -f inference_model.go -s InferenceModelClient -i IInferenceModelClient -p hcloud -o zz_inference_model_client_iface.go
+tool github.com/vburenin/ifacemaker -f inference_token_type.go -s InferenceTokenTypeClient -i IInferenceTokenTypeClient -p hcloud -o zz_inference_token_type_client_iface.go
+tool github.com/vburenin/ifacemaker -f inference_token.go -s InferenceTokenClient -i IInferenceTokenClient -p hcloud -o zz_inference_token_client_iface.go
 
 tool github.com/hexdigest/gowrap/cmd/gowrap gen -g -p . -i converter -t schema.tmpl -o zz_schema.go
 tool github.com/jmattheis/goverter/cmd/goverter gen ./...
