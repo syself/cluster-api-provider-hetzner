@@ -101,27 +101,30 @@ type Client struct {
 	instrumentationRegistry prometheus.Registerer
 	handler                 handler
 
-	Action           ActionClient
-	Certificate      CertificateClient
-	Firewall         FirewallClient
-	FloatingIP       FloatingIPClient
-	Image            ImageClient
-	ISO              ISOClient
-	LoadBalancer     LoadBalancerClient
-	LoadBalancerType LoadBalancerTypeClient
-	Location         LocationClient
-	Network          NetworkClient
-	Pricing          PricingClient
-	Server           ServerClient
-	ServerType       ServerTypeClient
-	StorageBox       StorageBoxClient
-	SSHKey           SSHKeyClient
-	Volume           VolumeClient
-	PlacementGroup   PlacementGroupClient
-	RDNS             RDNSClient
-	PrimaryIP        PrimaryIPClient
-	StorageBoxType   StorageBoxTypeClient
-	Zone             ZoneClient
+	Action             ActionClient
+	Certificate        CertificateClient
+	Firewall           FirewallClient
+	FloatingIP         FloatingIPClient
+	Image              ImageClient
+	InferenceModel     InferenceModelClient
+	InferenceToken     InferenceTokenClient
+	InferenceTokenType InferenceTokenTypeClient
+	ISO                ISOClient
+	LoadBalancer       LoadBalancerClient
+	LoadBalancerType   LoadBalancerTypeClient
+	Location           LocationClient
+	Network            NetworkClient
+	Pricing            PricingClient
+	Server             ServerClient
+	ServerType         ServerTypeClient
+	StorageBox         StorageBoxClient
+	SSHKey             SSHKeyClient
+	Volume             VolumeClient
+	PlacementGroup     PlacementGroupClient
+	RDNS               RDNSClient
+	PrimaryIP          PrimaryIPClient
+	StorageBoxType     StorageBoxTypeClient
+	Zone               ZoneClient
 
 	// Deprecated: [DatacenterClient] is deprecated and will be removed after the 2026-10-01. See
 	// https://docs.hetzner.cloud/changelog#2026-06-02-datacenters-deprecated.
@@ -331,6 +334,9 @@ func NewClient(options ...ClientOption) *Client {
 
 	client.StorageBox = StorageBoxClient{client: hetznerClient, Action: &ResourceActionClient[*StorageBox]{client: hetznerClient, resource: "storage_boxes"}}
 	client.StorageBoxType = StorageBoxTypeClient{client: hetznerClient}
+	client.InferenceModel = InferenceModelClient{client: hetznerClient}
+	client.InferenceToken = InferenceTokenClient{client: hetznerClient}
+	client.InferenceTokenType = InferenceTokenTypeClient{client: hetznerClient}
 
 	return client
 }

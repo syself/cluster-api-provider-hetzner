@@ -148,6 +148,65 @@ func (c *converterImpl) ImageFromSchema(source schema.Image) *Image {
 	hcloudImage := c.intImageFromSchema(source)
 	return &hcloudImage
 }
+func (c *converterImpl) InferenceModelFromSchema(source schema.InferenceModel) *InferenceModel {
+	var hcloudInferenceModel InferenceModel
+	hcloudInferenceModel.ID = source.ID
+	hcloudInferenceModel.Name = source.Name
+	hcloudInferenceModel.Description = source.Description
+	if source.Category != nil {
+		hcloudInferenceModel.Category = *source.Category
+	}
+	hcloudInferenceModel.Tasks = source.Tasks
+	hcloudInferenceModel.ContextSize = source.ContextSize
+	hcloudInferenceModel.ParameterSize = source.ParameterSize
+	hcloudInferenceModel.Quantization = source.Quantization
+	hcloudInferenceModel.Icon = source.Icon
+	hcloudInferenceModel.Prices = c.schemaInferenceModelPricesToHcloudInferenceModelPrices(source.Prices)
+	hcloudInferenceModel.DeprecatableResource = c.schemaDeprecatableResourceToHcloudDeprecatableResource(source.DeprecatableResource)
+	return &hcloudInferenceModel
+}
+func (c *converterImpl) InferenceTokenFromSchema(source schema.InferenceToken) *InferenceToken {
+	var hcloudInferenceToken InferenceToken
+	hcloudInferenceToken.ID = source.ID
+	hcloudInferenceToken.Name = source.Name
+	hcloudInferenceToken.InferenceTokenType = c.InferenceTokenTypeFromSchema(source.InferenceTokenType)
+	hcloudInferenceToken.KeyPrefix = source.KeyPrefix
+	hcloudInferenceToken.Labels = source.Labels
+	hcloudInferenceToken.CostCap = c.pSchemaPriceToPHcloudPrice(source.CostCap)
+	hcloudInferenceToken.Usage = c.PriceFromSchema(source.Usage)
+	hcloudInferenceToken.Created = c.timeTimeToTimeTime(source.Created)
+	return &hcloudInferenceToken
+}
+func (c *converterImpl) InferenceTokenModelFromSchema(source schema.InferenceTokenModel) *InferenceTokenModel {
+	var hcloudInferenceTokenModel InferenceTokenModel
+	hcloudInferenceTokenModel.InferenceToken = inferenceTokenFromInt64(source.InferenceToken)
+	hcloudInferenceTokenModel.ID = source.ID
+	hcloudInferenceTokenModel.Name = source.Name
+	hcloudInferenceTokenModel.Description = source.Description
+	if source.Category != nil {
+		hcloudInferenceTokenModel.Category = *source.Category
+	}
+	hcloudInferenceTokenModel.Tasks = source.Tasks
+	hcloudInferenceTokenModel.RequestLimit = source.RequestLimit
+	hcloudInferenceTokenModel.ContextSize = source.ContextSize
+	hcloudInferenceTokenModel.ParameterSize = source.ParameterSize
+	hcloudInferenceTokenModel.Quantization = source.Quantization
+	hcloudInferenceTokenModel.Icon = source.Icon
+	hcloudInferenceTokenModel.Usages = c.schemaInferenceTokenModelUsagesToHcloudInferenceTokenModelUsages(source.Usages)
+	hcloudInferenceTokenModel.DeprecatableResource = c.schemaDeprecatableResourceToHcloudDeprecatableResource(source.DeprecatableResource)
+	return &hcloudInferenceTokenModel
+}
+func (c *converterImpl) InferenceTokenTypeFromSchema(source schema.InferenceTokenType) *InferenceTokenType {
+	var hcloudInferenceTokenType InferenceTokenType
+	hcloudInferenceTokenType.ID = source.ID
+	hcloudInferenceTokenType.Name = source.Name
+	hcloudInferenceTokenType.Kind = InferenceTokenKind(source.Kind)
+	hcloudInferenceTokenType.Description = source.Description
+	hcloudInferenceTokenType.Available = source.Available
+	hcloudInferenceTokenType.Prices = c.pSchemaInferenceTokenTypePricesToPHcloudInferenceTokenTypePrices(source.Prices)
+	hcloudInferenceTokenType.DeprecatableResource = c.schemaDeprecatableResourceToHcloudDeprecatableResource(source.DeprecatableResource)
+	return &hcloudInferenceTokenType
+}
 func (c *converterImpl) LoadBalancerFromSchema(source schema.LoadBalancer) *LoadBalancer {
 	var hcloudLoadBalancer LoadBalancer
 	hcloudLoadBalancer.ID = source.ID
@@ -634,6 +693,86 @@ func (c *converterImpl) SchemaFromImage(source *Image) schema.Image {
 		schemaImage = c.intSchemaFromImage((*source))
 	}
 	return schemaImage
+}
+func (c *converterImpl) SchemaFromInferenceModel(source *InferenceModel) schema.InferenceModel {
+	var schemaInferenceModel schema.InferenceModel
+	if source != nil {
+		schemaInferenceModel.ID = (*source).ID
+		schemaInferenceModel.Name = (*source).Name
+		schemaInferenceModel.Description = (*source).Description
+		pString := (*source).Category
+		schemaInferenceModel.Category = &pString
+		schemaInferenceModel.Tasks = (*source).Tasks
+		schemaInferenceModel.ContextSize = (*source).ContextSize
+		schemaInferenceModel.ParameterSize = (*source).ParameterSize
+		schemaInferenceModel.Quantization = (*source).Quantization
+		schemaInferenceModel.Icon = (*source).Icon
+		schemaInferenceModel.Prices = c.hcloudInferenceModelPricesToSchemaInferenceModelPrices((*source).Prices)
+		schemaInferenceModel.DeprecatableResource = c.hcloudDeprecatableResourceToSchemaDeprecatableResource((*source).DeprecatableResource)
+	}
+	return schemaInferenceModel
+}
+func (c *converterImpl) SchemaFromInferenceToken(source *InferenceToken) schema.InferenceToken {
+	var schemaInferenceToken schema.InferenceToken
+	if source != nil {
+		schemaInferenceToken.ID = (*source).ID
+		schemaInferenceToken.Name = (*source).Name
+		schemaInferenceToken.InferenceTokenType = c.SchemaFromInferenceTokenType((*source).InferenceTokenType)
+		schemaInferenceToken.KeyPrefix = (*source).KeyPrefix
+		schemaInferenceToken.Labels = (*source).Labels
+		schemaInferenceToken.CostCap = c.pHcloudPriceToPSchemaPrice((*source).CostCap)
+		schemaInferenceToken.Usage = c.hcloudPriceToSchemaPrice((*source).Usage)
+		schemaInferenceToken.Created = c.timeTimeToTimeTime((*source).Created)
+	}
+	return schemaInferenceToken
+}
+func (c *converterImpl) SchemaFromInferenceTokenCreateOpts(source InferenceTokenCreateOpts) schema.InferenceTokenCreateRequest {
+	var schemaInferenceTokenCreateRequest schema.InferenceTokenCreateRequest
+	schemaInferenceTokenCreateRequest.Name = source.Name
+	schemaInferenceTokenCreateRequest.CostCap = c.pHcloudInferenceTokenOptsCostCapToPSchemaInferenceTokenRequestCostCap(source.CostCap)
+	schemaInferenceTokenCreateRequest.InferenceTokenType = c.pHcloudInferenceTokenTypeToSchemaIDOrName(source.InferenceTokenType)
+	schemaInferenceTokenCreateRequest.Labels = source.Labels
+	return schemaInferenceTokenCreateRequest
+}
+func (c *converterImpl) SchemaFromInferenceTokenModel(source *InferenceTokenModel) schema.InferenceTokenModel {
+	var schemaInferenceTokenModel schema.InferenceTokenModel
+	if source != nil {
+		schemaInferenceTokenModel.ID = (*source).ID
+		schemaInferenceTokenModel.Name = (*source).Name
+		schemaInferenceTokenModel.Description = (*source).Description
+		schemaInferenceTokenModel.InferenceToken = int64FromInferenceToken((*source).InferenceToken)
+		pString := (*source).Category
+		schemaInferenceTokenModel.Category = &pString
+		schemaInferenceTokenModel.Tasks = (*source).Tasks
+		schemaInferenceTokenModel.RequestLimit = (*source).RequestLimit
+		schemaInferenceTokenModel.ContextSize = (*source).ContextSize
+		schemaInferenceTokenModel.ParameterSize = (*source).ParameterSize
+		schemaInferenceTokenModel.Quantization = (*source).Quantization
+		schemaInferenceTokenModel.Icon = (*source).Icon
+		schemaInferenceTokenModel.Usages = c.hcloudInferenceTokenModelUsagesToSchemaInferenceTokenModelUsages((*source).Usages)
+		schemaInferenceTokenModel.DeprecatableResource = c.hcloudDeprecatableResourceToSchemaDeprecatableResource((*source).DeprecatableResource)
+	}
+	return schemaInferenceTokenModel
+}
+func (c *converterImpl) SchemaFromInferenceTokenType(source *InferenceTokenType) schema.InferenceTokenType {
+	var schemaInferenceTokenType schema.InferenceTokenType
+	if source != nil {
+		schemaInferenceTokenType.ID = (*source).ID
+		schemaInferenceTokenType.Name = (*source).Name
+		schemaInferenceTokenType.Kind = string((*source).Kind)
+		schemaInferenceTokenType.Description = (*source).Description
+		schemaInferenceTokenType.Available = (*source).Available
+		schemaInferenceTokenType.Prices = c.pHcloudInferenceTokenTypePricesToPSchemaInferenceTokenTypePrices((*source).Prices)
+		schemaInferenceTokenType.DeprecatableResource = c.hcloudDeprecatableResourceToSchemaDeprecatableResource((*source).DeprecatableResource)
+	}
+	return schemaInferenceTokenType
+}
+func (c *converterImpl) SchemaFromInferenceTokenUpdateOpts(source InferenceTokenUpdateOpts) schema.InferenceTokenUpdateRequest {
+	var schemaInferenceTokenUpdateRequest schema.InferenceTokenUpdateRequest
+	schemaInferenceTokenUpdateRequest.Name = source.Name
+	schemaInferenceTokenUpdateRequest.CostCap = c.pHcloudInferenceTokenOptsCostCapToPSchemaInferenceTokenRequestCostCap(source.CostCap)
+	schemaInferenceTokenUpdateRequest.Labels = stringMapToStringMapPtr(source.Labels)
+	return schemaInferenceTokenUpdateRequest
 }
 func (c *converterImpl) SchemaFromLoadBalancer(source *LoadBalancer) schema.LoadBalancer {
 	var schemaLoadBalancer schema.LoadBalancer
@@ -1857,6 +1996,50 @@ func (c *converterImpl) hcloudImageProtectionToSchemaImageProtection(source Imag
 	schemaImageProtection.Delete = source.Delete
 	return schemaImageProtection
 }
+func (c *converterImpl) hcloudInferenceModelBatchedPricesToSchemaInferenceModelUnitPrices(source InferenceModelBatchedPrices) schema.InferenceModelUnitPrices {
+	var schemaInferenceModelUnitPrices schema.InferenceModelUnitPrices
+	schemaInferenceModelUnitPrices.Cached = c.pHcloudPriceToPSchemaPrice(source.Cached)
+	schemaInferenceModelUnitPrices.Hours = c.pHcloudPriceToPSchemaPrice(source.Hours)
+	schemaInferenceModelUnitPrices.Input = c.pHcloudPriceToPSchemaPrice(source.Input)
+	schemaInferenceModelUnitPrices.Output = c.pHcloudPriceToPSchemaPrice(source.Output)
+	return schemaInferenceModelUnitPrices
+}
+func (c *converterImpl) hcloudInferenceModelPricesToSchemaInferenceModelPrices(source InferenceModelPrices) schema.InferenceModelPrices {
+	var schemaInferenceModelPrices schema.InferenceModelPrices
+	schemaInferenceModelPrices.Batched = c.hcloudInferenceModelBatchedPricesToSchemaInferenceModelUnitPrices(source.Batched)
+	schemaInferenceModelPrices.Unbatched = c.hcloudInferenceModelUnbatchedPricesToSchemaInferenceModelUnitPrices(source.Unbatched)
+	return schemaInferenceModelPrices
+}
+func (c *converterImpl) hcloudInferenceModelUnbatchedPricesToSchemaInferenceModelUnitPrices(source InferenceModelUnbatchedPrices) schema.InferenceModelUnitPrices {
+	var schemaInferenceModelUnitPrices schema.InferenceModelUnitPrices
+	schemaInferenceModelUnitPrices.Cached = c.pHcloudPriceToPSchemaPrice(source.Cached)
+	schemaInferenceModelUnitPrices.Hours = c.pHcloudPriceToPSchemaPrice(source.Hours)
+	schemaInferenceModelUnitPrices.Input = c.pHcloudPriceToPSchemaPrice(source.Input)
+	schemaInferenceModelUnitPrices.Output = c.pHcloudPriceToPSchemaPrice(source.Output)
+	return schemaInferenceModelUnitPrices
+}
+func (c *converterImpl) hcloudInferenceTokenModelUsageBatchedToSchemaInferenceTokenModelUsageBatched(source InferenceTokenModelUsageBatched) schema.InferenceTokenModelUsageBatched {
+	var schemaInferenceTokenModelUsageBatched schema.InferenceTokenModelUsageBatched
+	schemaInferenceTokenModelUsageBatched.Cached = c.pHcloudInferenceTokenModelUsageToPSchemaInferenceTokenModelUsage(source.Cached)
+	schemaInferenceTokenModelUsageBatched.Hours = c.pHcloudInferenceTokenModelUsageToPSchemaInferenceTokenModelUsage(source.Hours)
+	schemaInferenceTokenModelUsageBatched.Input = c.pHcloudInferenceTokenModelUsageToPSchemaInferenceTokenModelUsage(source.Input)
+	schemaInferenceTokenModelUsageBatched.Output = c.pHcloudInferenceTokenModelUsageToPSchemaInferenceTokenModelUsage(source.Output)
+	return schemaInferenceTokenModelUsageBatched
+}
+func (c *converterImpl) hcloudInferenceTokenModelUsageUnbatchedToSchemaInferenceTokenModelUsageUnbatched(source InferenceTokenModelUsageUnbatched) schema.InferenceTokenModelUsageUnbatched {
+	var schemaInferenceTokenModelUsageUnbatched schema.InferenceTokenModelUsageUnbatched
+	schemaInferenceTokenModelUsageUnbatched.Cached = c.pHcloudInferenceTokenModelUsageToPSchemaInferenceTokenModelUsage(source.Cached)
+	schemaInferenceTokenModelUsageUnbatched.Hours = c.pHcloudInferenceTokenModelUsageToPSchemaInferenceTokenModelUsage(source.Hours)
+	schemaInferenceTokenModelUsageUnbatched.Input = c.pHcloudInferenceTokenModelUsageToPSchemaInferenceTokenModelUsage(source.Input)
+	schemaInferenceTokenModelUsageUnbatched.Output = c.pHcloudInferenceTokenModelUsageToPSchemaInferenceTokenModelUsage(source.Output)
+	return schemaInferenceTokenModelUsageUnbatched
+}
+func (c *converterImpl) hcloudInferenceTokenModelUsagesToSchemaInferenceTokenModelUsages(source InferenceTokenModelUsages) schema.InferenceTokenModelUsages {
+	var schemaInferenceTokenModelUsages schema.InferenceTokenModelUsages
+	schemaInferenceTokenModelUsages.Batched = c.hcloudInferenceTokenModelUsageBatchedToSchemaInferenceTokenModelUsageBatched(source.Batched)
+	schemaInferenceTokenModelUsages.Unbatched = c.hcloudInferenceTokenModelUsageUnbatchedToSchemaInferenceTokenModelUsageUnbatched(source.Unbatched)
+	return schemaInferenceTokenModelUsages
+}
 func (c *converterImpl) hcloudLoadBalancerAlgorithmToSchemaLoadBalancerAlgorithm(source LoadBalancerAlgorithm) schema.LoadBalancerAlgorithm {
 	var schemaLoadBalancerAlgorithm schema.LoadBalancerAlgorithm
 	schemaLoadBalancerAlgorithm.Type = string(source.Type)
@@ -2216,6 +2399,43 @@ func (c *converterImpl) pHcloudImageToPSchemaImage(source *Image) *schema.Image 
 	}
 	return pSchemaImage
 }
+func (c *converterImpl) pHcloudInferenceTokenModelUsageToPSchemaInferenceTokenModelUsage(source *InferenceTokenModelUsage) *schema.InferenceTokenModelUsage {
+	var pSchemaInferenceTokenModelUsage *schema.InferenceTokenModelUsage
+	if source != nil {
+		var schemaInferenceTokenModelUsage schema.InferenceTokenModelUsage
+		schemaInferenceTokenModelUsage.Amount = (*source).Amount
+		schemaInferenceTokenModelUsage.Usage = c.hcloudPriceToSchemaPrice((*source).Usage)
+		pSchemaInferenceTokenModelUsage = &schemaInferenceTokenModelUsage
+	}
+	return pSchemaInferenceTokenModelUsage
+}
+func (c *converterImpl) pHcloudInferenceTokenOptsCostCapToPSchemaInferenceTokenRequestCostCap(source *InferenceTokenOptsCostCap) *schema.InferenceTokenRequestCostCap {
+	var pSchemaInferenceTokenRequestCostCap *schema.InferenceTokenRequestCostCap
+	if source != nil {
+		var schemaInferenceTokenRequestCostCap schema.InferenceTokenRequestCostCap
+		schemaInferenceTokenRequestCostCap.Net = (*source).Net
+		pSchemaInferenceTokenRequestCostCap = &schemaInferenceTokenRequestCostCap
+	}
+	return pSchemaInferenceTokenRequestCostCap
+}
+func (c *converterImpl) pHcloudInferenceTokenTypePricesToPSchemaInferenceTokenTypePrices(source *InferenceTokenTypePrices) *schema.InferenceTokenTypePrices {
+	var pSchemaInferenceTokenTypePrices *schema.InferenceTokenTypePrices
+	if source != nil {
+		var schemaInferenceTokenTypePrices schema.InferenceTokenTypePrices
+		schemaInferenceTokenTypePrices.Hourly = c.hcloudPriceToSchemaPrice((*source).Hourly)
+		schemaInferenceTokenTypePrices.Monthly = c.hcloudPriceToSchemaPrice((*source).Monthly)
+		pSchemaInferenceTokenTypePrices = &schemaInferenceTokenTypePrices
+	}
+	return pSchemaInferenceTokenTypePrices
+}
+func (c *converterImpl) pHcloudInferenceTokenTypeToSchemaIDOrName(source *InferenceTokenType) schema.IDOrName {
+	var schemaIDOrName schema.IDOrName
+	if source != nil {
+		schemaIDOrName.ID = (*source).ID
+		schemaIDOrName.Name = (*source).Name
+	}
+	return schemaIDOrName
+}
 func (c *converterImpl) pHcloudLoadBalancerAddServiceOptsHTTPToPSchemaLoadBalancerActionAddServiceRequestHTTP(source *LoadBalancerAddServiceOptsHTTP) *schema.LoadBalancerActionAddServiceRequestHTTP {
 	var pSchemaLoadBalancerActionAddServiceRequestHTTP *schema.LoadBalancerActionAddServiceRequestHTTP
 	if source != nil {
@@ -2500,6 +2720,16 @@ func (c *converterImpl) pHcloudPlacementGroupToPSchemaPlacementGroup(source *Pla
 	}
 	return pSchemaPlacementGroup
 }
+func (c *converterImpl) pHcloudPriceToPSchemaPrice(source *Price) *schema.Price {
+	var pSchemaPrice *schema.Price
+	if source != nil {
+		var schemaPrice schema.Price
+		schemaPrice.Net = (*source).Net
+		schemaPrice.Gross = (*source).Gross
+		pSchemaPrice = &schemaPrice
+	}
+	return pSchemaPrice
+}
 func (c *converterImpl) pHcloudServerToInt64(source *Server) int64 {
 	var xint64 int64
 	if source != nil {
@@ -2686,6 +2916,26 @@ func (c *converterImpl) pSchemaImageToPHcloudImage(source *schema.Image) *Image 
 	}
 	return pHcloudImage
 }
+func (c *converterImpl) pSchemaInferenceTokenModelUsageToPHcloudInferenceTokenModelUsage(source *schema.InferenceTokenModelUsage) *InferenceTokenModelUsage {
+	var pHcloudInferenceTokenModelUsage *InferenceTokenModelUsage
+	if source != nil {
+		var hcloudInferenceTokenModelUsage InferenceTokenModelUsage
+		hcloudInferenceTokenModelUsage.Amount = (*source).Amount
+		hcloudInferenceTokenModelUsage.Usage = c.PriceFromSchema((*source).Usage)
+		pHcloudInferenceTokenModelUsage = &hcloudInferenceTokenModelUsage
+	}
+	return pHcloudInferenceTokenModelUsage
+}
+func (c *converterImpl) pSchemaInferenceTokenTypePricesToPHcloudInferenceTokenTypePrices(source *schema.InferenceTokenTypePrices) *InferenceTokenTypePrices {
+	var pHcloudInferenceTokenTypePrices *InferenceTokenTypePrices
+	if source != nil {
+		var hcloudInferenceTokenTypePrices InferenceTokenTypePrices
+		hcloudInferenceTokenTypePrices.Hourly = c.PriceFromSchema((*source).Hourly)
+		hcloudInferenceTokenTypePrices.Monthly = c.PriceFromSchema((*source).Monthly)
+		pHcloudInferenceTokenTypePrices = &hcloudInferenceTokenTypePrices
+	}
+	return pHcloudInferenceTokenTypePrices
+}
 func (c *converterImpl) pSchemaLoadBalancerServiceHTTPToHcloudLoadBalancerServiceHTTP(source *schema.LoadBalancerServiceHTTP) LoadBalancerServiceHTTP {
 	var hcloudLoadBalancerServiceHTTP LoadBalancerServiceHTTP
 	if source != nil {
@@ -2755,6 +3005,14 @@ func (c *converterImpl) pSchemaPlacementGroupToPHcloudPlacementGroup(source *sch
 		pHcloudPlacementGroup = &hcloudPlacementGroup
 	}
 	return pHcloudPlacementGroup
+}
+func (c *converterImpl) pSchemaPriceToPHcloudPrice(source *schema.Price) *Price {
+	var pHcloudPrice *Price
+	if source != nil {
+		hcloudPrice := c.PriceFromSchema((*source))
+		pHcloudPrice = &hcloudPrice
+	}
+	return pHcloudPrice
 }
 func (c *converterImpl) pSchemaStorageBoxSnapshotPlanToPHcloudStorageBoxSnapshotPlan(source *schema.StorageBoxSnapshotPlan) *StorageBoxSnapshotPlan {
 	var pHcloudStorageBoxSnapshotPlan *StorageBoxSnapshotPlan
@@ -2986,6 +3244,50 @@ func (c *converterImpl) schemaImageProtectionToHcloudImageProtection(source sche
 	var hcloudImageProtection ImageProtection
 	hcloudImageProtection.Delete = source.Delete
 	return hcloudImageProtection
+}
+func (c *converterImpl) schemaInferenceModelPricesToHcloudInferenceModelPrices(source schema.InferenceModelPrices) InferenceModelPrices {
+	var hcloudInferenceModelPrices InferenceModelPrices
+	hcloudInferenceModelPrices.Batched = c.schemaInferenceModelUnitPricesToHcloudInferenceModelBatchedPrices(source.Batched)
+	hcloudInferenceModelPrices.Unbatched = c.schemaInferenceModelUnitPricesToHcloudInferenceModelUnbatchedPrices(source.Unbatched)
+	return hcloudInferenceModelPrices
+}
+func (c *converterImpl) schemaInferenceModelUnitPricesToHcloudInferenceModelBatchedPrices(source schema.InferenceModelUnitPrices) InferenceModelBatchedPrices {
+	var hcloudInferenceModelBatchedPrices InferenceModelBatchedPrices
+	hcloudInferenceModelBatchedPrices.Cached = c.pSchemaPriceToPHcloudPrice(source.Cached)
+	hcloudInferenceModelBatchedPrices.Hours = c.pSchemaPriceToPHcloudPrice(source.Hours)
+	hcloudInferenceModelBatchedPrices.Input = c.pSchemaPriceToPHcloudPrice(source.Input)
+	hcloudInferenceModelBatchedPrices.Output = c.pSchemaPriceToPHcloudPrice(source.Output)
+	return hcloudInferenceModelBatchedPrices
+}
+func (c *converterImpl) schemaInferenceModelUnitPricesToHcloudInferenceModelUnbatchedPrices(source schema.InferenceModelUnitPrices) InferenceModelUnbatchedPrices {
+	var hcloudInferenceModelUnbatchedPrices InferenceModelUnbatchedPrices
+	hcloudInferenceModelUnbatchedPrices.Cached = c.pSchemaPriceToPHcloudPrice(source.Cached)
+	hcloudInferenceModelUnbatchedPrices.Hours = c.pSchemaPriceToPHcloudPrice(source.Hours)
+	hcloudInferenceModelUnbatchedPrices.Input = c.pSchemaPriceToPHcloudPrice(source.Input)
+	hcloudInferenceModelUnbatchedPrices.Output = c.pSchemaPriceToPHcloudPrice(source.Output)
+	return hcloudInferenceModelUnbatchedPrices
+}
+func (c *converterImpl) schemaInferenceTokenModelUsageBatchedToHcloudInferenceTokenModelUsageBatched(source schema.InferenceTokenModelUsageBatched) InferenceTokenModelUsageBatched {
+	var hcloudInferenceTokenModelUsageBatched InferenceTokenModelUsageBatched
+	hcloudInferenceTokenModelUsageBatched.Cached = c.pSchemaInferenceTokenModelUsageToPHcloudInferenceTokenModelUsage(source.Cached)
+	hcloudInferenceTokenModelUsageBatched.Hours = c.pSchemaInferenceTokenModelUsageToPHcloudInferenceTokenModelUsage(source.Hours)
+	hcloudInferenceTokenModelUsageBatched.Input = c.pSchemaInferenceTokenModelUsageToPHcloudInferenceTokenModelUsage(source.Input)
+	hcloudInferenceTokenModelUsageBatched.Output = c.pSchemaInferenceTokenModelUsageToPHcloudInferenceTokenModelUsage(source.Output)
+	return hcloudInferenceTokenModelUsageBatched
+}
+func (c *converterImpl) schemaInferenceTokenModelUsageUnbatchedToHcloudInferenceTokenModelUsageUnbatched(source schema.InferenceTokenModelUsageUnbatched) InferenceTokenModelUsageUnbatched {
+	var hcloudInferenceTokenModelUsageUnbatched InferenceTokenModelUsageUnbatched
+	hcloudInferenceTokenModelUsageUnbatched.Cached = c.pSchemaInferenceTokenModelUsageToPHcloudInferenceTokenModelUsage(source.Cached)
+	hcloudInferenceTokenModelUsageUnbatched.Hours = c.pSchemaInferenceTokenModelUsageToPHcloudInferenceTokenModelUsage(source.Hours)
+	hcloudInferenceTokenModelUsageUnbatched.Input = c.pSchemaInferenceTokenModelUsageToPHcloudInferenceTokenModelUsage(source.Input)
+	hcloudInferenceTokenModelUsageUnbatched.Output = c.pSchemaInferenceTokenModelUsageToPHcloudInferenceTokenModelUsage(source.Output)
+	return hcloudInferenceTokenModelUsageUnbatched
+}
+func (c *converterImpl) schemaInferenceTokenModelUsagesToHcloudInferenceTokenModelUsages(source schema.InferenceTokenModelUsages) InferenceTokenModelUsages {
+	var hcloudInferenceTokenModelUsages InferenceTokenModelUsages
+	hcloudInferenceTokenModelUsages.Batched = c.schemaInferenceTokenModelUsageBatchedToHcloudInferenceTokenModelUsageBatched(source.Batched)
+	hcloudInferenceTokenModelUsages.Unbatched = c.schemaInferenceTokenModelUsageUnbatchedToHcloudInferenceTokenModelUsageUnbatched(source.Unbatched)
+	return hcloudInferenceTokenModelUsages
 }
 func (c *converterImpl) schemaLoadBalancerAlgorithmToHcloudLoadBalancerAlgorithm(source schema.LoadBalancerAlgorithm) LoadBalancerAlgorithm {
 	var hcloudLoadBalancerAlgorithm LoadBalancerAlgorithm

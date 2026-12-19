@@ -60,6 +60,26 @@ func ImageFromSchema(in schema.Image) *Image {
 	return c.ImageFromSchema(in)
 }
 
+// InferenceModelFromSchema converts schema.InferenceModel to *InferenceModel.
+func InferenceModelFromSchema(in schema.InferenceModel) *InferenceModel {
+	return c.InferenceModelFromSchema(in)
+}
+
+// InferenceTokenFromSchema converts schema.InferenceToken to *InferenceToken.
+func InferenceTokenFromSchema(in schema.InferenceToken) *InferenceToken {
+	return c.InferenceTokenFromSchema(in)
+}
+
+// InferenceTokenModelFromSchema converts schema.InferenceTokenModel to *InferenceTokenModel.
+func InferenceTokenModelFromSchema(in schema.InferenceTokenModel) *InferenceTokenModel {
+	return c.InferenceTokenModelFromSchema(in)
+}
+
+// InferenceTokenTypeFromSchema converts schema.InferenceTokenType to *InferenceTokenType.
+func InferenceTokenTypeFromSchema(in schema.InferenceTokenType) *InferenceTokenType {
+	return c.InferenceTokenTypeFromSchema(in)
+}
+
 // LoadBalancerFromSchema converts schema.LoadBalancer to *LoadBalancer.
 func LoadBalancerFromSchema(in schema.LoadBalancer) *LoadBalancer {
 	return c.LoadBalancerFromSchema(in)
@@ -223,6 +243,36 @@ func SchemaFromISO(in *ISO) schema.ISO {
 // SchemaFromImage converts *Image to schema.Image.
 func SchemaFromImage(in *Image) schema.Image {
 	return c.SchemaFromImage(in)
+}
+
+// SchemaFromInferenceModel converts *InferenceModel to schema.InferenceModel.
+func SchemaFromInferenceModel(in *InferenceModel) schema.InferenceModel {
+	return c.SchemaFromInferenceModel(in)
+}
+
+// SchemaFromInferenceToken converts *InferenceToken to schema.InferenceToken.
+func SchemaFromInferenceToken(in *InferenceToken) schema.InferenceToken {
+	return c.SchemaFromInferenceToken(in)
+}
+
+// SchemaFromInferenceTokenCreateOpts converts InferenceTokenCreateOpts to schema.InferenceTokenCreateRequest.
+func SchemaFromInferenceTokenCreateOpts(in InferenceTokenCreateOpts) schema.InferenceTokenCreateRequest {
+	return c.SchemaFromInferenceTokenCreateOpts(in)
+}
+
+// SchemaFromInferenceTokenModel converts *InferenceTokenModel to schema.InferenceTokenModel.
+func SchemaFromInferenceTokenModel(in *InferenceTokenModel) schema.InferenceTokenModel {
+	return c.SchemaFromInferenceTokenModel(in)
+}
+
+// SchemaFromInferenceTokenType converts *InferenceTokenType to schema.InferenceTokenType.
+func SchemaFromInferenceTokenType(in *InferenceTokenType) schema.InferenceTokenType {
+	return c.SchemaFromInferenceTokenType(in)
+}
+
+// SchemaFromInferenceTokenUpdateOpts converts InferenceTokenUpdateOpts to schema.InferenceTokenUpdateRequest.
+func SchemaFromInferenceTokenUpdateOpts(in InferenceTokenUpdateOpts) schema.InferenceTokenUpdateRequest {
+	return c.SchemaFromInferenceTokenUpdateOpts(in)
 }
 
 // SchemaFromLoadBalancer converts *LoadBalancer to schema.LoadBalancer.
