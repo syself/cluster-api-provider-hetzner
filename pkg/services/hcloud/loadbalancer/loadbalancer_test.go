@@ -72,6 +72,13 @@ var _ = Describe("Loadbalancer", func() {
 			Expect(sts.Protected).To(Equal(ptr.To(protected)))
 		})
 	})
+	Context("hcloud load balancer has no public addresses", func() {
+		It("leaves the ip addresses empty", func() {
+			sts := statusFromHCloudLB(&hcloud.LoadBalancer{}, false, 6443, logr.Discard())
+			Expect(sts.IPv4).To(BeEmpty())
+			Expect(sts.IPv6).To(BeEmpty())
+		})
+	})
 	Context("proxy protocol detection", func() {
 		It("reports enabled when the kube-API service has proxy protocol on", func() {
 			lbWithProxyProtocol := &hcloud.LoadBalancer{
