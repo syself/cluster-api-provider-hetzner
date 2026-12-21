@@ -76,6 +76,12 @@ func (s *Service) Reconcile(ctx context.Context) (reconcile.Result, error) {
 			"exit remediation because hbmm has no host annotation")
 	}
 
+	// never reboot or retire the host of another machine
+	if host.IsConsumedByOther(s.scope.BareMetalMachine.Name) {
+		return reconcile.Result{}, s.setOwnerRemediatedConditionToFailed(ctx,
+			fmt.Sprintf("exit remediation because host is used by another machine: %s", host.Spec.ConsumerRef.Name))
+	}
+
 	// Node is gone, so a reboot won't help. Skip reboot and honor OnExhaustion right
 	// away, the same way handlePhaseWaiting does once retries are exhausted.
 	if conditions.GetReason(s.scope.Machine, clusterv1.MachineHealthCheckSucceededCondition) == clusterv1.MachineHealthCheckNodeDeletedReason {

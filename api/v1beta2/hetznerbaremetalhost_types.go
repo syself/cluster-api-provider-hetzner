@@ -405,6 +405,12 @@ func (sts HetznerBareMetalHostStatus) HasFatalError() bool {
 	return sts.ErrorType == ErrorTypeFatal || sts.ErrorType == ErrorTypePermanent
 }
 
+// IsConsumedByOther returns true if the consumerRef references another HetznerBareMetalMachine than
+// the given one.
+func (host *HetznerBareMetalHost) IsConsumedByOther(hbmmName string) bool {
+	return host.Spec.ConsumerRef.IsDefined() && host.Spec.ConsumerRef.Name != hbmmName
+}
+
 // GetConditions returns the conditions for the HetznerBareMetalHost object.
 func (host *HetznerBareMetalHost) GetConditions() []metav1.Condition {
 	return host.Status.Conditions

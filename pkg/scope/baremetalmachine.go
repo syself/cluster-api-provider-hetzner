@@ -39,6 +39,7 @@ import (
 type BareMetalMachineScopeParams struct {
 	Logger           logr.Logger
 	Client           client.Client
+	APIReader        client.Reader
 	Cluster          *clusterv1.Cluster
 	Machine          *clusterv1.Machine
 	BareMetalMachine *infrav1.HetznerBareMetalMachine
@@ -52,6 +53,9 @@ type BareMetalMachineScopeParams struct {
 func NewBareMetalMachineScope(params BareMetalMachineScopeParams) (*BareMetalMachineScope, error) {
 	if params.Client == nil {
 		return nil, fmt.Errorf("cannot create baremetal machine scope without client")
+	}
+	if params.APIReader == nil {
+		return nil, fmt.Errorf("cannot create baremetal machine scope without APIReader")
 	}
 	if params.EventRecorder == nil {
 		return nil, fmt.Errorf("cannot create baremetal machine scope without EventRecorder")
@@ -85,6 +89,7 @@ func NewBareMetalMachineScope(params BareMetalMachineScopeParams) (*BareMetalMac
 	return &BareMetalMachineScope{
 		Logger:           params.Logger,
 		Client:           params.Client,
+		APIReader:        params.APIReader,
 		patchHelper:      patchHelper,
 		Cluster:          params.Cluster,
 		Machine:          params.Machine,
@@ -99,6 +104,7 @@ func NewBareMetalMachineScope(params BareMetalMachineScopeParams) (*BareMetalMac
 type BareMetalMachineScope struct {
 	logr.Logger
 	Client           client.Client
+	APIReader        client.Reader
 	patchHelper      *patch.Helper
 	Cluster          *clusterv1.Cluster
 	Machine          *clusterv1.Machine

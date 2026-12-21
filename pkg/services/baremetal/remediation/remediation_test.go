@@ -427,3 +427,68 @@ var _ = Describe("Test Reconcile onExhaustion when the Node is missing", func() 
 		}),
 	)
 })
+
+var _ = Describe("Test Reconcile when the host is used by another machine", func() {
+	It("stops the remediation without a reboot", func() {
+		ctx := context.Background()
+		scheme := runtime.NewScheme()
+		utilruntime.Must(infrav1.AddToScheme(scheme))
+		utilruntime.Must(clusterv1.AddToScheme(scheme))
+
+		machine := &clusterv1.Machine{
+			ObjectMeta: metav1.ObjectMeta{Name: "test-machine", Namespace: "default", UID: "machine-uid"},
+		}
+		host := &infrav1.HetznerBareMetalHost{
+			ObjectMeta: metav1.ObjectMeta{Name: "test-host", Namespace: "default"},
+			Spec: infrav1.HetznerBareMetalHostSpec{
+				ConsumerRef: infrav1.HetznerBareMetalHostConsumerReference{
+					Name: "other-bm-machine", Kind: "HetznerBareMetalMachine", APIGroup: infrav1.GroupVersion.Group,
+				},
+			},
+			Status: infrav1.HetznerBareMetalHostStatus{ProvisioningState: infrav1.StateProvisioned},
+		}
+		remediation := &infrav1.HetznerBareMetalRemediation{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "test-remediation", Namespace: "default",
+				OwnerReferences: []metav1.OwnerReference{{
+					Kind: "Machine", APIVersion: clusterv1.GroupVersion.String(), Name: machine.Name, UID: machine.UID,
+				}},
+			},
+			Spec: infrav1.HetznerBareMetalRemediationSpec{
+				Strategy: infrav1.BareMetalRemediationStrategy{
+					RemediationStrategy: infrav1.RemediationStrategy{
+						Type:           infrav1.RemediationTypeReboot,
+						RetryLimit:     ptr.To(int32(1)),
+						TimeoutSeconds: ptr.To(int32(60)),
+					},
+				},
+			},
+		}
+		c := fakeclient.NewClientBuilder().
+			WithScheme(scheme).
+			WithObjects(host, machine, remediation).
+			WithStatusSubresource(machine, host).
+			Build()
+
+		service := &Service{scope: &scope.BareMetalRemediationScope{
+			Client:  c,
+			Machine: machine,
+			BareMetalMachine: &infrav1.HetznerBareMetalMachine{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "test-bm-machine", Namespace: "default",
+					Annotations: map[string]string{infrav1.HostAnnotation: "default/test-host"},
+				},
+			},
+			BareMetalRemediation: remediation,
+			EventRecorder:        record.NewFakeRecorder(10),
+		}}
+
+		_, err := service.Reconcile(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(remediation.Status.Phase).To(Equal(infrav1.PhaseDeleting))
+
+		updatedHost := &infrav1.HetznerBareMetalHost{}
+		Expect(c.Get(ctx, client.ObjectKeyFromObject(host), updatedHost)).To(Succeed())
+		Expect(updatedHost.Annotations).NotTo(HaveKey(infrav1.RebootAnnotation))
+	})
+})
