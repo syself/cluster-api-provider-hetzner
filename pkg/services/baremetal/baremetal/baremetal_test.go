@@ -1756,7 +1756,7 @@ var _ = Describe("host is used by another machine", func() {
 
 		res, err := s.Reconcile(context.Background())
 		Expect(err).NotTo(HaveOccurred())
-		Expect(res.Requeue).To(BeTrue()) //nolint:staticcheck // checkForRequeueError uses Requeue
+		Expect(res.IsZero()).To(BeFalse(), "should requeue")
 
 		Expect(s.scope.BareMetalMachine.HasHostAnnotation()).To(BeFalse())
 		Expect(s.scope.BareMetalMachine.Status.Addresses).To(BeEmpty())
@@ -1811,7 +1811,7 @@ var _ = Describe("host is used by another machine", func() {
 
 		res, err := s.Reconcile(context.Background())
 		Expect(err).NotTo(HaveOccurred())
-		Expect(res.Requeue).To(BeTrue()) //nolint:staticcheck // checkForRequeueError uses Requeue
+		Expect(res.IsZero()).To(BeFalse(), "should requeue")
 
 		Expect(s.scope.BareMetalMachine.HasHostAnnotation()).To(BeTrue())
 		Expect(s.scope.Machine.Annotations).NotTo(HaveKey(clusterv1.RemediateMachineAnnotation))
