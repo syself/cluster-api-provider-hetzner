@@ -490,5 +490,18 @@ var _ = Describe("Test Reconcile when the host is used by another machine", func
 		updatedHost := &infrav1.HetznerBareMetalHost{}
 		Expect(c.Get(ctx, client.ObjectKeyFromObject(host), updatedHost)).To(Succeed())
 		Expect(updatedHost.Annotations).NotTo(HaveKey(infrav1.RebootAnnotation))
+
+		updatedMachine := &clusterv1.Machine{}
+		Expect(c.Get(ctx, client.ObjectKeyFromObject(machine), updatedMachine)).To(Succeed())
+
+		remediated := conditions.Get(updatedMachine, clusterv1.MachineOwnerRemediatedCondition)
+		Expect(remediated).NotTo(BeNil())
+		Expect(remediated.Status).To(Equal(metav1.ConditionFalse))
+		Expect(remediated.Reason).To(Equal(clusterv1.MachineOwnerRemediatedWaitingForRemediationReason))
+
+		remediatedV1Beta1 := deprecatedv1beta1conditions.Get(updatedMachine, clusterv1.MachineOwnerRemediatedV1Beta1Condition)
+		Expect(remediatedV1Beta1).NotTo(BeNil())
+		Expect(remediatedV1Beta1.Status).To(Equal(corev1.ConditionFalse))
+		Expect(remediatedV1Beta1.Reason).To(Equal(clusterv1.WaitingForRemediationV1Beta1Reason))
 	})
 })

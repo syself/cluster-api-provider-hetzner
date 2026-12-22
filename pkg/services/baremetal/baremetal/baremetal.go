@@ -119,13 +119,6 @@ func (s *Service) Reconcile(ctx context.Context) (res reconcile.Result, err erro
 		}
 	}
 
-	deprecatedv1beta1conditions.MarkTrue(s.scope.BareMetalMachine, infrav1.HostAssociateSucceededV1Beta1Condition)
-	conditions.Set(s.scope.BareMetalMachine, metav1.Condition{
-		Type:   infrav1.HetznerBareMetalMachineHostAssociatedCondition,
-		Status: metav1.ConditionTrue,
-		Reason: infrav1.HetznerBareMetalMachineHostAssociatedReason,
-	})
-
 	// update the machine
 	host, err := s.update(ctx)
 	if err != nil {
@@ -156,6 +149,15 @@ func (s *Service) Reconcile(ctx context.Context) (res reconcile.Result, err erro
 
 		return checkForRequeueError(err, "failed to update machine")
 	}
+
+	// Set this only after update, because update sets it to false if the host belongs to another
+	// HetznerBareMetalMachine. Otherwise lastTransitionTime would change on every reconcile.
+	deprecatedv1beta1conditions.MarkTrue(s.scope.BareMetalMachine, infrav1.HostAssociateSucceededV1Beta1Condition)
+	conditions.Set(s.scope.BareMetalMachine, metav1.Condition{
+		Type:   infrav1.HetznerBareMetalMachineHostAssociatedCondition,
+		Status: metav1.ConditionTrue,
+		Reason: infrav1.HetznerBareMetalMachineHostAssociatedReason,
+	})
 
 	if host.Status.HasFatalError() {
 		// hbmm will be deleted soon.
@@ -382,7 +384,7 @@ func (s *Service) handleHostOfOtherMachine(ctx context.Context, cachedHost *infr
 		return &scope.RequeueAfterError{}
 	}
 
-	msg := fmt.Sprintf("host %s is used by machine %s", host.Name, host.Spec.ConsumerRef.Name)
+	msg := fmt.Sprintf("host %s is used by HetznerBareMetalMachine %s", host.Name, host.Spec.ConsumerRef.Name)
 
 	deprecatedv1beta1conditions.MarkFalse(
 		s.scope.BareMetalMachine,
@@ -407,6 +409,13 @@ func (s *Service) handleHostOfOtherMachine(ctx context.Context, cachedHost *infr
 	}
 
 	s.scope.Info("Host is used by another machine. Choosing a new one.", "host", host.Name, "consumer", host.Spec.ConsumerRef.Name)
+	s.scope.EventRecorder.Eventf(
+		s.scope.BareMetalMachine,
+		corev1.EventTypeWarning,
+		"HostUsedByOtherMachine",
+		"Choosing another host: %s",
+		msg,
+	)
 	delete(s.scope.BareMetalMachine.Annotations, infrav1.HostAnnotation)
 	s.scope.BareMetalMachine.Status.Addresses = nil
 	s.scope.BareMetalMachine.Status.Phase = clusterv1.MachinePhasePending

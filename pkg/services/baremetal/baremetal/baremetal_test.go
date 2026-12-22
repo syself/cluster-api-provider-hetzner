@@ -1763,6 +1763,8 @@ var _ = Describe("host is used by another machine", func() {
 		Expect(s.scope.Machine.Annotations).NotTo(HaveKey(clusterv1.RemediateMachineAnnotation))
 		Expect(conditions.GetReason(s.scope.BareMetalMachine, infrav1.HetznerBareMetalMachineHostAssociatedCondition)).
 			To(Equal(infrav1.HetznerBareMetalMachineHostAssociationFailedReason))
+		Expect(s.scope.EventRecorder.(*record.FakeRecorder).Events).To(Receive(Equal(
+			"Warning HostUsedByOtherMachine Choosing another host: host bm-host is used by HetznerBareMetalMachine other-machine")))
 		expectHostUntouched(s)
 	})
 
@@ -1777,6 +1779,31 @@ var _ = Describe("host is used by another machine", func() {
 		Expect(s.scope.Machine.Annotations).To(HaveKey(clusterv1.RemediateMachineAnnotation))
 		Expect(conditions.IsFalse(s.scope.BareMetalMachine, infrav1.HetznerBareMetalMachineHostAssociatedCondition)).To(BeTrue())
 		expectHostUntouched(s)
+	})
+
+	It("keeps lastTransitionTime while the machine waits for remediation", func() {
+		s := buildService("other-machine", "other-machine", "hcloud://bm-42")
+		hbmm := s.scope.BareMetalMachine
+
+		_, err := s.Reconcile(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+
+		// Pretend that the host was lost an hour ago.
+		lostAt := metav1.NewTime(time.Now().Add(-time.Hour).Truncate(time.Second))
+		for i := range hbmm.Status.Conditions {
+			hbmm.Status.Conditions[i].LastTransitionTime = lostAt
+		}
+		v1beta1Conditions := hbmm.GetV1Beta1Conditions()
+		for i := range v1beta1Conditions {
+			v1beta1Conditions[i].LastTransitionTime = lostAt
+		}
+		hbmm.SetV1Beta1Conditions(v1beta1Conditions)
+
+		_, err = s.Reconcile(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(conditions.Get(hbmm, infrav1.HetznerBareMetalMachineHostAssociatedCondition).LastTransitionTime).To(Equal(lostAt))
+		Expect(deprecatedv1beta1conditions.Get(hbmm, infrav1.HostAssociateSucceededV1Beta1Condition).LastTransitionTime).To(Equal(lostAt))
 	})
 
 	It("keeps the host if only the cache is outdated", func() {
