@@ -2197,7 +2197,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 		}
 	})
 
-	t.Run("return false if load balancer is enabled and IPv4 is '<nil>'. ControlPlaneEndpoint should not change", func(t *testing.T) {
+	t.Run("return false if load balancer is enabled and IPv4 is empty. ControlPlaneEndpoint should not change", func(t *testing.T) {
 		hetznerCluster := &infrav1.HetznerCluster{
 			Spec: infrav1.HetznerClusterSpec{
 				ControlPlaneLoadBalancer: infrav1.LoadBalancerSpec{
@@ -2207,7 +2207,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 			Status: infrav1.HetznerClusterStatus{
 				ControlPlaneLoadBalancer: &infrav1.LoadBalancerStatus{
-					IPv4: "<nil>",
+					IPv4: "",
 				},
 			},
 		}

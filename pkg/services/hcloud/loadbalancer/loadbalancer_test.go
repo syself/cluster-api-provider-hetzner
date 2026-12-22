@@ -17,6 +17,7 @@ limitations under the License.
 package loadbalancer
 
 import (
+	"net"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -70,6 +71,25 @@ var _ = Describe("Loadbalancer", func() {
 		})
 		It("should be unprotected", func() {
 			Expect(sts.Protected).To(Equal(ptr.To(protected)))
+		})
+	})
+	Context("hcloud load balancer has no public addresses", func() {
+		It("leaves the ip addresses empty", func() {
+			sts := statusFromHCloudLB(&hcloud.LoadBalancer{}, false, 6443, logr.Discard())
+			Expect(sts.IPv4).To(BeEmpty())
+			Expect(sts.IPv6).To(BeEmpty())
+		})
+		It("leaves IPv4 empty when it is unspecified (0.0.0.0)", func() {
+			lbWithUnspecifiedIPv4 := &hcloud.LoadBalancer{
+				PublicNet: hcloud.LoadBalancerPublicNet{
+					IPv4: hcloud.LoadBalancerPublicNetIPv4{
+						IP: net.ParseIP("0.0.0.0"),
+					},
+				},
+			}
+			sts := statusFromHCloudLB(lbWithUnspecifiedIPv4, false, 6443, logr.Discard())
+			Expect(sts.IPv4).To(BeEmpty())
+			Expect(sts.IPv6).To(BeEmpty())
 		})
 	})
 	Context("proxy protocol detection", func() {

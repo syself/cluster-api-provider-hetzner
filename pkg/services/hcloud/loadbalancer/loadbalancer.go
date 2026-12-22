@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -1020,6 +1021,15 @@ func (s *Service) ownExistingLoadBalancer(ctx context.Context) (*hcloud.LoadBala
 	return lb, nil
 }
 
+// publicIPString returns "" for an address the load balancer does not have. Calling String() on a
+// nil net.IP would return "<nil>" instead.
+func publicIPString(ip net.IP) string {
+	if ip == nil || ip.IsUnspecified() {
+		return ""
+	}
+	return ip.String()
+}
+
 // statusFromHCloudLB gets the information of the Hetzner load balancer and returns it in the status object.
 func statusFromHCloudLB(lb *hcloud.LoadBalancer, hasNetwork bool, kubeAPIServicePort int, log logr.Logger) *infrav1.LoadBalancerStatus {
 	var internalIP string
@@ -1057,8 +1067,8 @@ func statusFromHCloudLB(lb *hcloud.LoadBalancer, hasNetwork bool, kubeAPIService
 
 	return &infrav1.LoadBalancerStatus{
 		ID:                   lb.ID,
-		IPv4:                 lb.PublicNet.IPv4.IP.String(),
-		IPv6:                 lb.PublicNet.IPv6.IP.String(),
+		IPv4:                 publicIPString(lb.PublicNet.IPv4.IP),
+		IPv6:                 publicIPString(lb.PublicNet.IPv6.IP),
 		InternalIP:           internalIP,
 		Target:               targetObjects,
 		Protected:            ptr.To(lb.Protection.Delete),

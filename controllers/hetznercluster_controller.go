@@ -310,7 +310,7 @@ func reconcileInfrastructure(ctx context.Context, clusterScope *scope.ClusterSco
 
 func processControlPlaneEndpoint(hetznerCluster *infrav1.HetznerCluster) {
 	if ptr.Deref(hetznerCluster.Spec.ControlPlaneLoadBalancer.Enabled, false) {
-		if hetznerCluster.Status.ControlPlaneLoadBalancer != nil && hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4 != "<nil>" {
+		if hetznerCluster.Status.ControlPlaneLoadBalancer != nil && hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4 != "" {
 			defaultHost := hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4
 			defaultPort := hetznerCluster.Spec.ControlPlaneLoadBalancer.Port
 
