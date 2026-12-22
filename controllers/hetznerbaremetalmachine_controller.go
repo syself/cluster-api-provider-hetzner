@@ -151,6 +151,7 @@ func (r *HetznerBareMetalMachineReconciler) Reconcile(ctx context.Context, req r
 	// Create the scope.
 	machineScope, err := scope.NewBareMetalMachineScope(scope.BareMetalMachineScopeParams{
 		Client:           r,
+		APIReader:        r.APIReader,
 		Logger:           log,
 		Cluster:          cluster,
 		Machine:          capiMachine,

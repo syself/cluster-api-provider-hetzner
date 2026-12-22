@@ -1684,3 +1684,145 @@ var _ = Describe("Delete", func() {
 		Expect(bareMetalMachine.Status.Phase).To(Equal(clusterv1.MachinePhaseDeleting))
 	})
 })
+
+var _ = Describe("host is used by another machine", func() {
+	const ns = "default"
+
+	consumer := func(name string) infrav1.HetznerBareMetalHostConsumerReference {
+		return infrav1.HetznerBareMetalHostConsumerReference{
+			Name: name, Kind: "HetznerBareMetalMachine", APIGroup: infrav1.GroupVersion.Group,
+		}
+	}
+
+	// buildService creates a service for "bm-machine", which has the annotation of "bm-host".
+	// The consumerRef of the host can differ between the cache and the API server.
+	buildService := func(cachedConsumer, liveConsumer, providerID string) *Service {
+		scheme := runtime.NewScheme()
+		utilruntime.Must(infrav1.AddToScheme(scheme))
+		utilruntime.Must(clusterv1.AddToScheme(scheme))
+
+		newHost := func(consumerName string) *infrav1.HetznerBareMetalHost {
+			return &infrav1.HetznerBareMetalHost{
+				ObjectMeta: metav1.ObjectMeta{Name: "bm-host", Namespace: ns},
+				Spec:       infrav1.HetznerBareMetalHostSpec{ServerID: 42, ConsumerRef: consumer(consumerName)},
+				Status: infrav1.HetznerBareMetalHostStatus{
+					IPv4:              "192.0.2.10",
+					ProvisioningState: infrav1.StateProvisioned,
+				},
+			}
+		}
+		bareMetalMachine := &infrav1.HetznerBareMetalMachine{
+			TypeMeta: metav1.TypeMeta{Kind: "HetznerBareMetalMachine", APIVersion: infrav1.GroupVersion.String()},
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "bm-machine", Namespace: ns,
+				Annotations: map[string]string{infrav1.HostAnnotation: ns + "/bm-host"},
+			},
+			Spec: infrav1.HetznerBareMetalMachineSpec{ProviderID: providerID},
+		}
+		machine := &clusterv1.Machine{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "bm-machine", Namespace: ns,
+				Labels: map[string]string{clusterv1.MachineControlPlaneLabel: ""},
+			},
+			Spec: clusterv1.MachineSpec{Bootstrap: clusterv1.Bootstrap{DataSecretName: ptr.To("bootstrap-data")}},
+		}
+
+		return &Service{scope: &scope.BareMetalMachineScope{
+			Logger:           log,
+			Client:           fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(newHost(cachedConsumer), machine).Build(),
+			APIReader:        fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(newHost(liveConsumer)).Build(),
+			Machine:          machine,
+			BareMetalMachine: bareMetalMachine,
+			HetznerCluster: &infrav1.HetznerCluster{
+				Spec: infrav1.HetznerClusterSpec{
+					ControlPlaneLoadBalancer: infrav1.LoadBalancerSpec{Enabled: ptr.To(true)},
+				},
+				Status: infrav1.HetznerClusterStatus{ControlPlaneLoadBalancer: &infrav1.LoadBalancerStatus{ID: 123}},
+			},
+			// The mock fails on every call that is not expected.
+			HCloudClient:  mocks.NewClient(GinkgoT()),
+			EventRecorder: record.NewFakeRecorder(100),
+		}}
+	}
+
+	expectHostUntouched := func(s *Service) {
+		host := &infrav1.HetznerBareMetalHost{}
+		Expect(s.scope.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: "bm-host"}, host)).To(Succeed())
+		Expect(host.Spec.ConsumerRef.Name).To(Equal("other-machine"))
+	}
+
+	It("removes the association if the machine has no ProviderID", func() {
+		s := buildService("other-machine", "other-machine", "")
+
+		res, err := s.Reconcile(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.IsZero()).To(BeFalse(), "should requeue")
+
+		Expect(s.scope.BareMetalMachine.HasHostAnnotation()).To(BeFalse())
+		Expect(s.scope.BareMetalMachine.Status.Addresses).To(BeEmpty())
+		Expect(s.scope.Machine.Annotations).NotTo(HaveKey(clusterv1.RemediateMachineAnnotation))
+		Expect(conditions.GetReason(s.scope.BareMetalMachine, infrav1.HetznerBareMetalMachineHostAssociatedCondition)).
+			To(Equal(infrav1.HetznerBareMetalMachineHostAssociationFailedReason))
+		Expect(s.scope.EventRecorder.(*record.FakeRecorder).Events).To(Receive(Equal(
+			"Warning HostUsedByOtherMachine Choosing another host: host bm-host is used by HetznerBareMetalMachine other-machine")))
+		expectHostUntouched(s)
+	})
+
+	It("remediates the machine if it has a ProviderID", func() {
+		s := buildService("other-machine", "other-machine", "hcloud://bm-42")
+
+		res, err := s.Reconcile(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res).To(Equal(reconcile.Result{}))
+
+		Expect(s.scope.BareMetalMachine.HasHostAnnotation()).To(BeTrue())
+		Expect(s.scope.Machine.Annotations).To(HaveKey(clusterv1.RemediateMachineAnnotation))
+		Expect(conditions.IsFalse(s.scope.BareMetalMachine, infrav1.HetznerBareMetalMachineHostAssociatedCondition)).To(BeTrue())
+		expectHostUntouched(s)
+	})
+
+	It("keeps lastTransitionTime while the machine waits for remediation", func() {
+		s := buildService("other-machine", "other-machine", "hcloud://bm-42")
+		hbmm := s.scope.BareMetalMachine
+
+		_, err := s.Reconcile(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+
+		// Pretend that the host was lost an hour ago.
+		lostAt := metav1.NewTime(time.Now().Add(-time.Hour).Truncate(time.Second))
+		for i := range hbmm.Status.Conditions {
+			hbmm.Status.Conditions[i].LastTransitionTime = lostAt
+		}
+		v1beta1Conditions := hbmm.GetV1Beta1Conditions()
+		for i := range v1beta1Conditions {
+			v1beta1Conditions[i].LastTransitionTime = lostAt
+		}
+		hbmm.SetV1Beta1Conditions(v1beta1Conditions)
+
+		_, err = s.Reconcile(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(conditions.Get(hbmm, infrav1.HetznerBareMetalMachineHostAssociatedCondition).LastTransitionTime).To(Equal(lostAt))
+		Expect(deprecatedv1beta1conditions.Get(hbmm, infrav1.HostAssociateSucceededV1Beta1Condition).LastTransitionTime).To(Equal(lostAt))
+	})
+
+	It("keeps the host if only the cache is outdated", func() {
+		s := buildService("other-machine", "bm-machine", "")
+
+		res, err := s.Reconcile(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.IsZero()).To(BeFalse(), "should requeue")
+
+		Expect(s.scope.BareMetalMachine.HasHostAnnotation()).To(BeTrue())
+		Expect(s.scope.Machine.Annotations).NotTo(HaveKey(clusterv1.RemediateMachineAnnotation))
+	})
+
+	It("does not remove the host from the load balancer on delete", func() {
+		s := buildService("other-machine", "other-machine", "hcloud://bm-42")
+
+		res, err := s.Delete(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res).To(Equal(reconcile.Result{}))
+		expectHostUntouched(s)
+	})
+})

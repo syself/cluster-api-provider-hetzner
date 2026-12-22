@@ -71,6 +71,10 @@ const (
 	prefixRobotNew = "hrobot://"
 )
 
+// errHostOfOtherMachine means that the machine got marked for remediation, because its host belongs
+// to another machine.
+var errHostOfOtherMachine = errors.New("host is used by another machine")
+
 // Service defines struct with machine scope to reconcile HetznerBareMetalMachines.
 type Service struct {
 	scope *scope.BareMetalMachineScope
@@ -115,16 +119,14 @@ func (s *Service) Reconcile(ctx context.Context) (res reconcile.Result, err erro
 		}
 	}
 
-	deprecatedv1beta1conditions.MarkTrue(s.scope.BareMetalMachine, infrav1.HostAssociateSucceededV1Beta1Condition)
-	conditions.Set(s.scope.BareMetalMachine, metav1.Condition{
-		Type:   infrav1.HetznerBareMetalMachineHostAssociatedCondition,
-		Status: metav1.ConditionTrue,
-		Reason: infrav1.HetznerBareMetalMachineHostAssociatedReason,
-	})
-
 	// update the machine
 	host, err := s.update(ctx)
 	if err != nil {
+		if errors.Is(err, errHostOfOtherMachine) {
+			// The machine is marked for remediation and will be deleted soon.
+			return reconcile.Result{}, nil
+		}
+
 		if apierrors.IsNotFound(err) {
 			// if host doesn't exist, set HostNotFound condition on HetznerBaremetalMachine
 			// and mark the machine object for remediation and stop reconciling.
@@ -147,6 +149,15 @@ func (s *Service) Reconcile(ctx context.Context) (res reconcile.Result, err erro
 
 		return checkForRequeueError(err, "failed to update machine")
 	}
+
+	// Set this only after update, because update sets it to false if the host belongs to another
+	// HetznerBareMetalMachine. Otherwise lastTransitionTime would change on every reconcile.
+	deprecatedv1beta1conditions.MarkTrue(s.scope.BareMetalMachine, infrav1.HostAssociateSucceededV1Beta1Condition)
+	conditions.Set(s.scope.BareMetalMachine, metav1.Condition{
+		Type:   infrav1.HetznerBareMetalMachineHostAssociatedCondition,
+		Status: metav1.ConditionTrue,
+		Reason: infrav1.HetznerBareMetalMachineHostAssociatedReason,
+	})
 
 	if host.Status.HasFatalError() {
 		// hbmm will be deleted soon.
@@ -204,6 +215,15 @@ func (s *Service) Delete(ctx context.Context) (reconcile.Result, error) {
 	if host != nil && host.Spec.ConsumerRef.IsDefined() {
 		s.scope.BareMetalMachine.Status.Phase = clusterv1.MachinePhaseDeleting
 
+		// don't touch the consumerRef or the load balancer target if the host belongs to some other
+		// HetznerBareMetalMachine
+		if !consumerRefMatches(&host.Spec.ConsumerRef, s.scope.BareMetalMachine) {
+			// remove the ownerRef to this host, even if the consumerRef references another machine
+			host.OwnerReferences = s.removeOwnerRef(host.OwnerReferences)
+
+			return reconcile.Result{}, nil
+		}
+
 		// remove control plane as load balancer target
 		if s.scope.IsControlPlane() && ptr.Deref(s.scope.HetznerCluster.Spec.ControlPlaneLoadBalancer.Enabled, false) {
 			conditions.Set(s.scope.BareMetalMachine, metav1.Condition{
@@ -215,14 +235,6 @@ func (s *Service) Delete(ctx context.Context) (reconcile.Result, error) {
 			if err := s.removeAttachedServerOfLoadBalancer(ctx, host); err != nil {
 				return reconcile.Result{}, fmt.Errorf("failed to delete attached server of load balancer: %w", err)
 			}
-		}
-
-		// don't remove the consumerRef if it references some other HetznerBareMetalMachine
-		if !consumerRefMatches(&host.Spec.ConsumerRef, s.scope.BareMetalMachine) {
-			// remove the ownerRef to this host, even if the consumerRef references another machine
-			host.OwnerReferences = s.removeOwnerRef(host.OwnerReferences)
-
-			return reconcile.Result{}, nil
 		}
 
 		// The host deprovisions on its own when its HetznerBareMetalMachine is being deleted. It
@@ -278,6 +290,11 @@ func (s *Service) update(ctx context.Context) (*infrav1.HetznerBareMetalHost, er
 	if host == nil {
 		err = errors.Join(s.scope.SetRemediateMachineAnnotationToDeleteMachine(ctx, "Reconcile of hbmm: host not found"))
 		return nil, fmt.Errorf("host not found for machine %s: %w", s.scope.Machine.Name, err)
+	}
+
+	// Two machines can choose the same host at the same time. Only the one in the consumerRef may use it.
+	if host.IsConsumedByOther(s.scope.BareMetalMachine.Name) {
+		return nil, s.handleHostOfOtherMachine(ctx, host)
 	}
 
 	readyV1Beta1Condition := deprecatedv1beta1conditions.Get(host, clusterv1.ReadyV1Beta1Condition)
@@ -350,6 +367,60 @@ func (s *Service) update(ctx context.Context) (*infrav1.HetznerBareMetalHost, er
 	// update status of HetznerBareMetalMachine with infos from host
 	s.updateMachineAddresses(host)
 	return host, nil
+}
+
+// handleHostOfOtherMachine gets called if the consumerRef of the associated host references another
+// machine. It removes the association, so that the next reconcile chooses a new host. If the machine
+// already has a ProviderID, it can't move to another host and gets remediated instead.
+// It always returns an error, because the host must not be used.
+func (s *Service) handleHostOfOtherMachine(ctx context.Context, cachedHost *infrav1.HetznerBareMetalHost) error {
+	// The cache might not contain our own claim yet. Giving up a host which we own would leave it
+	// claimed, but unused. Ask the API server before doing that.
+	host := &infrav1.HetznerBareMetalHost{}
+	if err := s.scope.APIReader.Get(ctx, client.ObjectKeyFromObject(cachedHost), host); err != nil {
+		return fmt.Errorf("failed to get host from API server: %w", err)
+	}
+	if !host.IsConsumedByOther(s.scope.BareMetalMachine.Name) {
+		return &scope.RequeueAfterError{}
+	}
+
+	msg := fmt.Sprintf("host %s is used by HetznerBareMetalMachine %s", host.Name, host.Spec.ConsumerRef.Name)
+
+	deprecatedv1beta1conditions.MarkFalse(
+		s.scope.BareMetalMachine,
+		infrav1.HostAssociateSucceededV1Beta1Condition,
+		infrav1.HostAssociateFailedV1Beta1Reason,
+		clusterv1.ConditionSeverityWarning,
+		"%s",
+		msg,
+	)
+	conditions.Set(s.scope.BareMetalMachine, metav1.Condition{
+		Type:    infrav1.HetznerBareMetalMachineHostAssociatedCondition,
+		Status:  metav1.ConditionFalse,
+		Reason:  infrav1.HetznerBareMetalMachineHostAssociationFailedReason,
+		Message: msg,
+	})
+
+	if s.scope.BareMetalMachine.Spec.ProviderID != "" {
+		if err := s.scope.SetRemediateMachineAnnotationToDeleteMachine(ctx, msg); err != nil {
+			return fmt.Errorf("failed to remediate machine: %w", err)
+		}
+		return errHostOfOtherMachine
+	}
+
+	s.scope.Info("Host is used by another machine. Choosing a new one.", "host", host.Name, "consumer", host.Spec.ConsumerRef.Name)
+	s.scope.EventRecorder.Eventf(
+		s.scope.BareMetalMachine,
+		corev1.EventTypeWarning,
+		"HostUsedByOtherMachine",
+		"Choosing another host: %s",
+		msg,
+	)
+	delete(s.scope.BareMetalMachine.Annotations, infrav1.HostAnnotation)
+	s.scope.BareMetalMachine.Status.Addresses = nil
+	s.scope.BareMetalMachine.Status.Phase = clusterv1.MachinePhasePending
+
+	return &scope.RequeueAfterError{}
 }
 
 func (s *Service) associate(ctx context.Context) error {
