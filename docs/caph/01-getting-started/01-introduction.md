@@ -18,9 +18,9 @@ This provider's versions are compatible with the following versions of Cluster A
 
 | CAPI Version                                                                                              | Hetzner Provider `v1.0.x` | Hetzner Provider `v1.1.x` |
 | --------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------- |
-| `v1.8.x`                                                                                                  | ✅                        | ❔                        |
-| `v1.9.x`                                                                                                  | ✅                        | ❔                        |
-| `v1.10.x`                                                                                                 | ✅                        | ✅                        |
+| `v1.8.x`                                                                                                  | ✅                        | ❌                        |
+| `v1.9.x`                                                                                                  | ✅                        | ❌                        |
+| `v1.10.x`                                                                                                 | ✅                        | ❌                        |
 | `v1.11.x` [start of beta2](https://github.com/kubernetes-sigs/cluster-api/blob/2590bbf151cb35ff43acf08f6427ecfda5cd3df8/docs/book/src/developer/providers/migrations/v1.10-to-v1.11.md) | ❌                        | ✅                        |
 | `v1.12.x`                                                                                                 | ❌                        | ✅                        |
 | `v1.13.x`                                                                                                 | ❌                        | ✅                        |
