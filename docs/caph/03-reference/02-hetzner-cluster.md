@@ -25,6 +25,10 @@ Using `controlPlaneLoadBalancer.enabled=false` prevents the creation of a hcloud
 
 If you are using your own load balancer, you need to point towards it and configure the load balancer to target the control planes of the cluster.
 
+## Usage with a private HCloud Load Balancer
+
+If the public interface of the load balancer is turned off, CAPH does not use its public IPv4 as the control plane endpoint. Set `controlPlaneEndpoint.host` to an address that the management cluster and the nodes can reach, for example the private IP of the load balancer. If `controlPlaneEndpoint.port` is not set, CAPH uses `controlPlaneLoadBalancer.port`.
+
 ## HTTP(S) health checks for the control plane load balancer
 
 By default the Hetzner load balancer checks the kube-apiserver service with a plain TCP check: it
