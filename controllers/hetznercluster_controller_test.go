@@ -1235,6 +1235,44 @@ var _ = Describe("Hetzner ClusterReconciler", func() {
 				Expect(deprecatedv1beta1conditions.Has(instance, infrav1.LoadBalancerReadyV1Beta1Condition)).To(BeFalse())
 			})
 
+			It("should not use the public IPv4 of an existing load balancer whose public interface is off", func() {
+				_, err := hcloudClient.CreateLoadBalancer(ctx, hcloud.LoadBalancerCreateOpts{
+					Name:             lbName,
+					Algorithm:        &hcloud.LoadBalancerAlgorithm{Type: hcloud.LoadBalancerAlgorithmTypeLeastConnections},
+					LoadBalancerType: &hcloud.LoadBalancerType{Name: "mytype"},
+					PublicInterface:  ptr.To(false),
+				})
+				Expect(err).To(BeNil())
+
+				instance.Spec.ControlPlaneLoadBalancer.Name = &lbName
+				Expect(testEnv.Create(ctx, instance)).To(Succeed())
+
+				By("checking that the endpoint is not set and the condition says why")
+				Eventually(func(g Gomega) {
+					g.Expect(testEnv.Get(ctx, key, instance)).To(Succeed())
+					condition := conditions.Get(instance, infrav1.HetznerClusterControlPlaneEndpointSetCondition)
+					g.Expect(condition).ToNot(BeNil())
+					g.Expect(condition.Status).To(Equal(metav1.ConditionFalse))
+					g.Expect(condition.Message).To(ContainSubstring("public interface turned off"))
+				}, timeout, time.Second).Should(Succeed())
+				Expect(instance.Spec.ControlPlaneEndpoint.Host).To(BeEmpty())
+
+				By("setting only the host")
+				patchHelper, err := patch.NewHelper(instance, testEnv)
+				Expect(err).To(BeNil())
+				instance.Spec.ControlPlaneEndpoint.Host = "10.0.0.2"
+				Expect(patchHelper.Patch(ctx, instance)).To(Succeed())
+
+				Eventually(func(g Gomega) {
+					g.Expect(testEnv.Get(ctx, key, instance)).To(Succeed())
+					g.Expect(conditions.IsTrue(instance, infrav1.HetznerClusterControlPlaneEndpointSetCondition)).To(BeTrue())
+					g.Expect(instance.Spec.ControlPlaneEndpoint).To(Equal(infrav1.APIEndpoint{
+						Host: "10.0.0.2",
+						Port: instance.Spec.ControlPlaneLoadBalancer.Port,
+					}))
+				}, timeout, time.Second).Should(Succeed())
+			})
+
 			It("should take over an existing load balancer with correct name", func() {
 				By("creating load balancer manually")
 

@@ -27,7 +27,9 @@ If you are using your own load balancer, you need to point towards it and config
 
 ## Usage with a private HCloud Load Balancer
 
-If the public interface of the load balancer is turned off, CAPH does not use its public IPv4 as the control plane endpoint. Set `controlPlaneEndpoint.host` to an address that the management cluster and the nodes can reach, for example the private IP of the load balancer. If `controlPlaneEndpoint.port` is not set, CAPH uses `controlPlaneLoadBalancer.port`.
+CAPH always creates its own load balancer with the public interface turned on. To use a load balancer with the public interface turned off, create it in Hetzner yourself and set `controlPlaneLoadBalancer.name` to its name.
+
+CAPH does not use the public IPv4 of such a load balancer as the control plane endpoint. Set `controlPlaneEndpoint.host` to an address that the management cluster and the nodes can reach, for example the private IP of the load balancer. If `controlPlaneEndpoint.port` is not set, CAPH uses `controlPlaneLoadBalancer.port`.
 
 ## HTTP(S) health checks for the control plane load balancer
 
@@ -173,16 +175,16 @@ PrivateKey is the key in the secret's data where the SSH key's private key is st
 
 <PropField name="controlPlaneEndpoint" type="object" required={false}>
 
-Set by the controller. It is the endpoint to communicate with the control plane.
+The endpoint to communicate with the control plane. If the load balancer has its public interface turned on, the controller fills in the values that are not set. Set it yourself if `controlPlaneLoadBalancer.enabled` is `false`, or if the public interface of the load balancer is turned off.
 
 <Collapsible title="properties">
 
-<PropField name="controlPlaneEndpoint.host" type="string" required={true}>
-Defines host.
+<PropField name="controlPlaneEndpoint.host" type="string" required={false}>
+Defines host. Defaults to the public IPv4 of the load balancer if its public interface is turned on.
 </PropField>
 
-<PropField name="controlPlaneEndpoint.port" type="int32" required={true}>
-Defines port.
+<PropField name="controlPlaneEndpoint.port" type="int32" required={false}>
+Defines port. Defaults to `controlPlaneLoadBalancer.port` if the load balancer is enabled.
 </PropField>
 
 </Collapsible>
