@@ -26,10 +26,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/client-go/util/workqueue"
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
@@ -41,6 +43,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -50,6 +53,7 @@ import (
 	"github.com/syself/cluster-api-provider-hetzner/pkg/scope"
 	secretutil "github.com/syself/cluster-api-provider-hetzner/pkg/secrets"
 	hcloudclient "github.com/syself/cluster-api-provider-hetzner/pkg/services/hcloud/client"
+	fakehcloud "github.com/syself/cluster-api-provider-hetzner/pkg/services/hcloud/client/fake"
 	"github.com/syself/cluster-api-provider-hetzner/pkg/utils"
 	"github.com/syself/cluster-api-provider-hetzner/test/helpers"
 )
@@ -2429,4 +2433,130 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			t.Fatalf("return value should be true")
 		}
 	})
+}
+
+// lockedLoadBalancerClient fails to delete load balancers while locked is true.
+type lockedLoadBalancerClient struct {
+	hcloudclient.Client
+	locked bool
+}
+
+func (c *lockedLoadBalancerClient) NewClient(string) hcloudclient.Client { return c }
+
+func (c *lockedLoadBalancerClient) DeleteLoadBalancer(ctx context.Context, id int64) error {
+	if c.locked {
+		return hcloud.Error{Code: hcloud.ErrorCodeLocked, Message: "load balancer is locked"}
+	}
+	return c.Client.DeleteLoadBalancer(ctx, id)
+}
+
+func TestReconcileDeleteKeepsSecretsUntilHCloudResourcesAreDeleted(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		rescueRef string
+	}{
+		{name: "separate rescue secret", rescueRef: "rescue-ssh-secret"},
+		{name: "rescue secret is the Hetzner secret", rescueRef: "hetzner-secret"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+
+			scheme := runtime.NewScheme()
+			utilruntime.Must(corev1.AddToScheme(scheme))
+			utilruntime.Must(infrav1.AddToScheme(scheme))
+			utilruntime.Must(clusterv1.AddToScheme(scheme))
+
+			hcloudClient := &lockedLoadBalancerClient{Client: fakehcloud.NewHCloudClientFactory().NewClient(""), locked: true}
+			lb, err := hcloudClient.CreateLoadBalancer(ctx, hcloud.LoadBalancerCreateOpts{
+				Name:      "lb",
+				Algorithm: &hcloud.LoadBalancerAlgorithm{Type: hcloud.LoadBalancerAlgorithmTypeRoundRobin},
+			})
+			require.NoError(t, err)
+			network, err := hcloudClient.CreateNetwork(ctx, hcloud.NetworkCreateOpts{Name: "network"})
+			require.NoError(t, err)
+
+			cluster := &clusterv1.Cluster{
+				ObjectMeta: metav1.ObjectMeta{Name: "cluster", Namespace: "default", UID: "cluster-uid"},
+				Spec: clusterv1.ClusterSpec{InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+					APIGroup: infrav1.GroupVersion.Group, Kind: "HetznerCluster", Name: "cluster",
+				}},
+			}
+			hetznerCluster := &infrav1.HetznerCluster{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:       "cluster",
+					Namespace:  "default",
+					Finalizers: []string{infrav1.HetznerClusterFinalizer},
+					OwnerReferences: []metav1.OwnerReference{{
+						APIVersion: clusterv1.GroupVersion.String(), Kind: "Cluster", Name: "cluster", UID: "cluster-uid",
+					}},
+				},
+				Spec: helpers.GetDefaultHetznerClusterSpec(),
+				Status: infrav1.HetznerClusterStatus{
+					ControlPlaneLoadBalancer: &infrav1.LoadBalancerStatus{ID: lb.ID},
+					Network:                  &infrav1.NetworkStatus{ID: network.ID},
+				},
+			}
+			hetznerCluster.Spec.SSHKeys.RescueSecretRef.Name = tt.rescueRef
+
+			hetznerSecret := getDefaultHetznerSecret("default")
+			hetznerSecret.Finalizers = []string{secretutil.SecretFinalizer}
+			secrets := []*corev1.Secret{hetznerSecret}
+			if tt.rescueRef != hetznerSecret.Name {
+				secrets = append(secrets, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+					Name: tt.rescueRef, Namespace: "default", Finalizers: []string{secretutil.SecretFinalizer},
+				}})
+			}
+
+			builder := fakeclient.NewClientBuilder().WithScheme(scheme).
+				WithObjects(cluster, hetznerCluster).WithStatusSubresource(hetznerCluster).
+				WithInterceptorFuncs(interceptor.Funcs{
+					// Like the client of the manager, set the kind of objects that are read.
+					Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+						if err := c.Get(ctx, key, obj, opts...); err != nil {
+							return err
+						}
+						gvk, err := c.GroupVersionKindFor(obj)
+						if err != nil {
+							return err
+						}
+						obj.GetObjectKind().SetGroupVersionKind(gvk)
+						return nil
+					},
+				})
+			for _, secret := range secrets {
+				builder = builder.WithObjects(secret)
+			}
+			c := builder.Build()
+
+			// Everything is deleted at once, as "kubectl delete namespace" does.
+			require.NoError(t, c.Delete(ctx, hetznerCluster))
+			for _, secret := range secrets {
+				require.NoError(t, c.Delete(ctx, secret))
+			}
+
+			r := &HetznerClusterReconciler{Client: c, APIReader: c, HCloudClientFactory: hcloudClient, EventRecorder: record.NewFakeRecorder(10)}
+			req := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(hetznerCluster)}
+
+			_, err = r.Reconcile(ctx, req)
+			require.ErrorContains(t, err, "load balancer is locked")
+			for _, secret := range secrets {
+				require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(secret), &corev1.Secret{}), "secret %s must be kept", secret.Name)
+			}
+
+			hcloudClient.locked = false
+			_, err = r.Reconcile(ctx, req)
+			require.NoError(t, err)
+
+			lbs, err := hcloudClient.ListLoadBalancers(ctx, hcloud.LoadBalancerListOpts{})
+			require.NoError(t, err)
+			require.Empty(t, lbs)
+			networks, err := hcloudClient.ListNetworks(ctx, hcloud.NetworkListOpts{})
+			require.NoError(t, err)
+			require.Empty(t, networks)
+			for _, secret := range secrets {
+				require.True(t, apierrors.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(secret), &corev1.Secret{})), "secret %s must be gone", secret.Name)
+			}
+			require.True(t, apierrors.IsNotFound(c.Get(ctx, req.NamespacedName, &infrav1.HetznerCluster{})))
+		})
+	}
 }

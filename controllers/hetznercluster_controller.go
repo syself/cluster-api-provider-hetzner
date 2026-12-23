@@ -396,21 +396,27 @@ func (r *HetznerClusterReconciler) reconcileDelete(ctx context.Context, clusterS
 		return reconcile.Result{RequeueAfter: 10 * time.Second}, nil
 	}
 
-	secretManager := secretutil.NewSecretManager(clusterScope.Logger, r.Client, r.APIReader)
-	// Remove finalizer of secret
-	if err := secretManager.ReleaseSecret(ctx, clusterScope.HetznerSecret(), clusterScope.HetznerCluster); err != nil {
-		if apierrors.IsConflict(err) {
-			clusterScope.Info("conflict in ReleaseSecret, doing a requeue")
-			return reconcile.Result{RequeueAfter: time.Second}, nil
-		}
-
-		if !apierrors.IsNotFound(err) {
-			return reconcile.Result{}, fmt.Errorf("failed to release Hetzner secret: %w", err)
-		}
+	// delete load balancers
+	if err := loadbalancer.NewService(clusterScope).Delete(ctx); err != nil {
+		return reconcile.Result{}, fmt.Errorf("failed to delete load balancers for HetznerCluster %s/%s: %w", hetznerCluster.Namespace, hetznerCluster.Name, err)
 	}
 
-	// Check if rescue ssh secret exists and release it if yes
-	if rescueSecretRef := hetznerCluster.Spec.SSHKeys.RescueSecretRef; rescueSecretRef != nil && rescueSecretRef.Name != "" {
+	// delete the network
+	if err := network.NewService(clusterScope).Delete(ctx); err != nil {
+		return reconcile.Result{}, fmt.Errorf("failed to delete network for HetznerCluster %s/%s: %w", hetznerCluster.Namespace, hetznerCluster.Name, err)
+	}
+
+	// delete the placement groups
+	if err := placementgroup.NewService(clusterScope).Delete(ctx); err != nil {
+		return reconcile.Result{}, fmt.Errorf("failed to delete placement groups for HetznerCluster %s/%s: %w", hetznerCluster.Namespace, hetznerCluster.Name, err)
+	}
+
+	secretManager := secretutil.NewSecretManager(clusterScope.Logger, r.Client, r.APIReader)
+
+	// Check if rescue ssh secret exists and release it if yes. If both references name the same secret,
+	// then it gets released below.
+	if rescueSecretRef := hetznerCluster.Spec.SSHKeys.RescueSecretRef; rescueSecretRef != nil && rescueSecretRef.Name != "" &&
+		rescueSecretRef.Name != hetznerCluster.Spec.HetznerSecret.Name {
 		rescueSSHSecretObjectKey := client.ObjectKey{Name: rescueSecretRef.Name, Namespace: hetznerCluster.Namespace}
 		rescueSSHSecret, err := secretManager.ObtainSecret(ctx, rescueSSHSecretObjectKey)
 		if err != nil {
@@ -437,19 +443,17 @@ func (r *HetznerClusterReconciler) reconcileDelete(ctx context.Context, clusterS
 		}
 	}
 
-	// delete load balancers
-	if err := loadbalancer.NewService(clusterScope).Delete(ctx); err != nil {
-		return reconcile.Result{}, fmt.Errorf("failed to delete load balancers for HetznerCluster %s/%s: %w", hetznerCluster.Namespace, hetznerCluster.Name, err)
-	}
+	// Release the Hetzner secret last. If it is being deleted as well, then it is gone after this step,
+	// and without the HCloud token no later reconcile gets this far again.
+	if err := secretManager.ReleaseSecret(ctx, clusterScope.HetznerSecret(), clusterScope.HetznerCluster); err != nil {
+		if apierrors.IsConflict(err) {
+			clusterScope.Info("conflict in ReleaseSecret, doing a requeue")
+			return reconcile.Result{RequeueAfter: time.Second}, nil
+		}
 
-	// delete the network
-	if err := network.NewService(clusterScope).Delete(ctx); err != nil {
-		return reconcile.Result{}, fmt.Errorf("failed to delete network for HetznerCluster %s/%s: %w", hetznerCluster.Namespace, hetznerCluster.Name, err)
-	}
-
-	// delete the placement groups
-	if err := placementgroup.NewService(clusterScope).Delete(ctx); err != nil {
-		return reconcile.Result{}, fmt.Errorf("failed to delete placement groups for HetznerCluster %s/%s: %w", hetznerCluster.Namespace, hetznerCluster.Name, err)
+		if !apierrors.IsNotFound(err) {
+			return reconcile.Result{}, fmt.Errorf("failed to release Hetzner secret: %w", err)
+		}
 	}
 
 	// Stop CSR manager
