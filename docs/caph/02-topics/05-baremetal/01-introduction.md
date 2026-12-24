@@ -37,3 +37,7 @@ and recreating it.
 ## Purchasing Bare Metal Servers
 
 If you want to create a cluster with bare metal servers, you will also need to set up the robot credentials. For setting robot credentials, as described in the [reference](/docs/caph/03-reference/06-hetzner-bare-metal-machine-template.md), you need to purchase bare metal servers beforehand manually.
+
+## Running bare metal in production without maintaining the stack yourself
+
+CAPH handles Hetzner server and load-balancer reconciliation as an open-source building block. If you want production bare-metal Kubernetes on Hetzner with automated OS lifecycle, tested releases, daily security triage, and direct engineer support maintained for you, see [Syself Autopilot on Hetzner](https://syself.com/hetzner) and [Bare-Metal Kubernetes](https://syself.com/features/bare-metal-kubernetes).
