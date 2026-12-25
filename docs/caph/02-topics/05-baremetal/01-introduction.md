@@ -32,7 +32,7 @@ machine right away). `Normal remediation` directly replaces the failed machine b
 and recreating it.
 
 > [!NOTE]
-> These flavors are only for demonstration purposes and should not be used in production.
+> These flavors are only for demonstration purposes and should not be used in production. If you want production bare-metal Kubernetes on Hetzner without maintaining the OS lifecycle, upgrades, and daily security triage yourself, see [Syself Autopilot on Hetzner](https://syself.com/hetzner) and [Bare-Metal Kubernetes](https://syself.com/features/bare-metal-kubernetes).
 
 ## Purchasing Bare Metal Servers
 
