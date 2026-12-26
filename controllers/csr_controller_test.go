@@ -17,9 +17,18 @@ limitations under the License.
 package controllers
 
 import (
+	"context"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	certificatesv1 "k8s.io/api/certificates/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	infrav1 "github.com/syself/cluster-api-provider-hetzner/api/v1beta2"
 )
 
 func Test_isCSRFromNode(t *testing.T) {
@@ -183,4 +192,40 @@ AgNJADBGAiEAjMlzuDr3YddabxkKF5Wm/xZgmAN8IbZMoqP7vvrl0mkCIQDrda1J
 			t.Fatalf("Testcase %q: got %v (%v), want %v.", tt.name, gotError != nil, gotError, tt.expectError)
 		}
 	}
+}
+
+type fakeManagementCluster struct {
+	client.Client
+}
+
+func (fakeManagementCluster) Namespace() string { return "default" }
+
+func Test_getHbmmWithConstantHostname_onlyFindsMachinesOfTheCluster(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, infrav1.AddToScheme(scheme))
+
+	newMachine := func(name, clusterName string) *infrav1.HetznerBareMetalMachine {
+		return &infrav1.HetznerBareMetalMachine{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      name,
+				Namespace: "default",
+				Labels:    map[string]string{clusterv1.ClusterNameLabel: clusterName},
+			},
+			Spec: infrav1.HetznerBareMetalMachineSpec{ProviderID: "hrobot://1234567"},
+		}
+	}
+	const csrUsername = "system:node:bm-my-cluster-1234567"
+
+	// The name sorts first, so this machine is found first if the cluster is ignored.
+	otherMachine := newMachine("a", "other-cluster")
+	machine := newMachine("b", "my-cluster")
+
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(otherMachine, machine).Build()
+	hbmm, err := getHbmmWithConstantHostname(context.Background(), csrUsername, "my-cluster", fakeManagementCluster{c})
+	require.NoError(t, err)
+	require.Equal(t, machine.Name, hbmm.Name)
+
+	c = fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(otherMachine).Build()
+	_, err = getHbmmWithConstantHostname(context.Background(), csrUsername, "my-cluster", fakeManagementCluster{c})
+	require.ErrorIs(t, err, errNoHetznerBareMetalMachineByProviderIDFound)
 }
