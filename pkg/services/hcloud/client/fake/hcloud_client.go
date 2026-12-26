@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/hetznercloud/hcloud-go/v2/hcloud"
+	"k8s.io/utils/ptr"
 
 	hcloudclient "github.com/syself/cluster-api-provider-hetzner/pkg/services/hcloud/client"
 	"github.com/syself/cluster-api-provider-hetzner/pkg/utils"
@@ -179,6 +180,7 @@ func (c *cacheHCloudClient) CreateLoadBalancer(_ context.Context, opts hcloud.Lo
 		LoadBalancerType: opts.LoadBalancerType,
 		Location:         opts.Location,
 		PublicNet: hcloud.LoadBalancerPublicNet{
+			Enabled: ptr.Deref(opts.PublicInterface, true),
 			IPv4: hcloud.LoadBalancerPublicNetIPv4{
 				IP: net.IP("1.2.3.4"),
 			},

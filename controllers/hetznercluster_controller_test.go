@@ -1235,6 +1235,44 @@ var _ = Describe("Hetzner ClusterReconciler", func() {
 				Expect(deprecatedv1beta1conditions.Has(instance, infrav1.LoadBalancerReadyV1Beta1Condition)).To(BeFalse())
 			})
 
+			It("should not use the public IPv4 of an existing load balancer whose public interface is off", func() {
+				_, err := hcloudClient.CreateLoadBalancer(ctx, hcloud.LoadBalancerCreateOpts{
+					Name:             lbName,
+					Algorithm:        &hcloud.LoadBalancerAlgorithm{Type: hcloud.LoadBalancerAlgorithmTypeLeastConnections},
+					LoadBalancerType: &hcloud.LoadBalancerType{Name: "mytype"},
+					PublicInterface:  ptr.To(false),
+				})
+				Expect(err).To(BeNil())
+
+				instance.Spec.ControlPlaneLoadBalancer.Name = &lbName
+				Expect(testEnv.Create(ctx, instance)).To(Succeed())
+
+				By("checking that the endpoint is not set and the condition says why")
+				Eventually(func(g Gomega) {
+					g.Expect(testEnv.Get(ctx, key, instance)).To(Succeed())
+					condition := conditions.Get(instance, infrav1.HetznerClusterControlPlaneEndpointSetCondition)
+					g.Expect(condition).ToNot(BeNil())
+					g.Expect(condition.Status).To(Equal(metav1.ConditionFalse))
+					g.Expect(condition.Message).To(ContainSubstring("public interface turned off"))
+				}, timeout, time.Second).Should(Succeed())
+				Expect(instance.Spec.ControlPlaneEndpoint.Host).To(BeEmpty())
+
+				By("setting only the host")
+				patchHelper, err := patch.NewHelper(instance, testEnv)
+				Expect(err).To(BeNil())
+				instance.Spec.ControlPlaneEndpoint.Host = "10.0.0.2"
+				Expect(patchHelper.Patch(ctx, instance)).To(Succeed())
+
+				Eventually(func(g Gomega) {
+					g.Expect(testEnv.Get(ctx, key, instance)).To(Succeed())
+					g.Expect(conditions.IsTrue(instance, infrav1.HetznerClusterControlPlaneEndpointSetCondition)).To(BeTrue())
+					g.Expect(instance.Spec.ControlPlaneEndpoint).To(Equal(infrav1.APIEndpoint{
+						Host: "10.0.0.2",
+						Port: instance.Spec.ControlPlaneLoadBalancer.Port,
+					}))
+				}, timeout, time.Second).Should(Succeed())
+			})
+
 			It("should take over an existing load balancer with correct name", func() {
 				By("creating load balancer manually")
 
@@ -2154,7 +2192,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 		}
 
-		processControlPlaneEndpoint(hetznerCluster)
+		processControlPlaneEndpoint(hetznerCluster, nil)
 
 		if hetznerCluster.Spec.ControlPlaneEndpoint != (infrav1.APIEndpoint{}) {
 			t.Fatalf("ControlPlaneEndpoint must be nil")
@@ -2178,7 +2216,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 		}
 
-		processControlPlaneEndpoint(hetznerCluster)
+		processControlPlaneEndpoint(hetznerCluster, nil)
 
 		if hetznerCluster.Spec.ControlPlaneEndpoint == (infrav1.APIEndpoint{}) {
 			t.Fatalf("ControlPlaneEndpoint must not be nil")
@@ -2212,7 +2250,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 		}
 
-		processControlPlaneEndpoint(hetznerCluster)
+		processControlPlaneEndpoint(hetznerCluster, nil)
 
 		if hetznerCluster.Spec.ControlPlaneEndpoint != (infrav1.APIEndpoint{}) {
 			t.Fatalf("ControlPlaneEndpoint should not change. It should remain nil")
@@ -2246,7 +2284,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 		}
 
-		processControlPlaneEndpoint(hetznerCluster)
+		processControlPlaneEndpoint(hetznerCluster, nil)
 
 		if hetznerCluster.Spec.ControlPlaneEndpoint.Host != "" || hetznerCluster.Spec.ControlPlaneEndpoint.Port != 0 {
 			t.Fatalf("ControlPlaneEndpoint should not be set when the load balancer is not reconciled yet")
@@ -2269,7 +2307,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 		}
 
-		processControlPlaneEndpoint(hetznerCluster)
+		processControlPlaneEndpoint(hetznerCluster, nil)
 
 		if hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4 != "xyz" {
 			t.Fatalf("Wrong input for hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4. Got: %s, Want: 'xyz'", hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4)
@@ -2313,7 +2351,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 		}
 
-		processControlPlaneEndpoint(hetznerCluster)
+		processControlPlaneEndpoint(hetznerCluster, nil)
 
 		if hetznerCluster.Spec.ControlPlaneEndpoint.Host != hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4 {
 			t.Fatalf("Wrong value for Host set. Got: %s, Want: %s", hetznerCluster.Spec.ControlPlaneEndpoint.Host, hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4)
@@ -2347,7 +2385,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 		}
 
-		processControlPlaneEndpoint(hetznerCluster)
+		processControlPlaneEndpoint(hetznerCluster, nil)
 
 		if hetznerCluster.Spec.ControlPlaneEndpoint.Host != "xyz" {
 			t.Fatalf("Wrong value for Host set. Got: %s, Want: 'xyz'", hetznerCluster.Spec.ControlPlaneEndpoint.Host)
@@ -2381,7 +2419,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 		}
 
-		processControlPlaneEndpoint(hetznerCluster)
+		processControlPlaneEndpoint(hetznerCluster, nil)
 
 		if hetznerCluster.Spec.ControlPlaneEndpoint.Host != hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4 {
 			t.Fatalf("Wrong value for Host set. Got: %s, Want: %s", hetznerCluster.Spec.ControlPlaneEndpoint.Host, hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4)
@@ -2415,7 +2453,7 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			},
 		}
 
-		processControlPlaneEndpoint(hetznerCluster)
+		processControlPlaneEndpoint(hetznerCluster, nil)
 
 		if hetznerCluster.Spec.ControlPlaneEndpoint.Host != "xyz" {
 			t.Fatalf("Wrong value for Host set. Got: %s, Want: 'xyz'", hetznerCluster.Spec.ControlPlaneEndpoint.Host)
@@ -2429,4 +2467,74 @@ func TestSetControlPlaneEndpoint(t *testing.T) {
 			t.Fatalf("return value should be true")
 		}
 	})
+}
+
+func TestSetControlPlaneEndpointPublicInterface(t *testing.T) {
+	const lbIPv4 = "203.0.113.10"
+
+	tests := []struct {
+		name            string
+		publicInterface bool
+		endpoint        infrav1.APIEndpoint
+		wantEndpoint    infrav1.APIEndpoint
+		wantSet         bool
+	}{
+		{
+			name:            "public interface on, host empty: use the public IPv4",
+			publicInterface: true,
+			wantEndpoint:    infrav1.APIEndpoint{Host: lbIPv4, Port: 6443},
+			wantSet:         true,
+		},
+		{
+			name:         "public interface off, host empty: do not use the public IPv4",
+			wantEndpoint: infrav1.APIEndpoint{},
+		},
+		{
+			name:         "public interface off, host set: keep the host and fill the port",
+			endpoint:     infrav1.APIEndpoint{Host: "10.0.0.2"},
+			wantEndpoint: infrav1.APIEndpoint{Host: "10.0.0.2", Port: 6443},
+			wantSet:      true,
+		},
+		{
+			name:         "public interface off, host and port set: keep both",
+			endpoint:     infrav1.APIEndpoint{Host: "10.0.0.2", Port: 443},
+			wantEndpoint: infrav1.APIEndpoint{Host: "10.0.0.2", Port: 443},
+			wantSet:      true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hetznerCluster := &infrav1.HetznerCluster{
+				Spec: infrav1.HetznerClusterSpec{
+					ControlPlaneLoadBalancer: infrav1.LoadBalancerSpec{Enabled: ptr.To(true), Port: 6443},
+					ControlPlaneEndpoint:     tt.endpoint,
+				},
+				Status: infrav1.HetznerClusterStatus{
+					ControlPlaneLoadBalancer: &infrav1.LoadBalancerStatus{IPv4: lbIPv4},
+				},
+			}
+			lb := &hcloud.LoadBalancer{Name: "my-lb", PublicNet: hcloud.LoadBalancerPublicNet{Enabled: tt.publicInterface}}
+
+			processControlPlaneEndpoint(hetznerCluster, lb)
+
+			require.Equal(t, tt.wantEndpoint, hetznerCluster.Spec.ControlPlaneEndpoint)
+			require.Equal(t, tt.wantSet, isHetznerClusterProvisioned(hetznerCluster))
+			require.Equal(t, lbIPv4, hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4)
+
+			condition := conditions.Get(hetznerCluster, infrav1.HetznerClusterControlPlaneEndpointSetCondition)
+			require.NotNil(t, condition)
+			v1beta1Condition := deprecatedv1beta1conditions.Get(hetznerCluster, infrav1.ControlPlaneEndpointSetV1Beta1Condition)
+			require.NotNil(t, v1beta1Condition)
+			if tt.wantSet {
+				require.Equal(t, metav1.ConditionTrue, condition.Status)
+				require.Equal(t, corev1.ConditionTrue, v1beta1Condition.Status)
+				return
+			}
+			require.Equal(t, metav1.ConditionFalse, condition.Status)
+			require.Equal(t, infrav1.HetznerClusterControlPlaneEndpointNotSetReason, condition.Reason)
+			require.Contains(t, condition.Message, `load balancer "my-lb" has its public interface turned off`)
+			require.Equal(t, corev1.ConditionFalse, v1beta1Condition.Status)
+			require.Equal(t, condition.Message, v1beta1Condition.Message)
+		})
+	}
 }
