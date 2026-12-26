@@ -350,14 +350,6 @@ func setUpWebhookWithManager(mgr ctrl.Manager) {
 		setupLog.Error(err, "unable to create webhook", "webhook", "HetznerBareMetalRemediationTemplate")
 		os.Exit(1)
 	}
-	if err := (&webhookv1beta2.HCloudRemediationWebhook{}).SetupWebhookWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create webhook", "webhook", "HCloudRemediation")
-		os.Exit(1)
-	}
-	if err := (&webhookv1beta2.HCloudRemediationTemplateWebhook{}).SetupWebhookWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create webhook", "webhook", "HCloudRemediationTemplate")
-		os.Exit(1)
-	}
 }
 
 // ADD CRD RBAC for CRD Migrator.
