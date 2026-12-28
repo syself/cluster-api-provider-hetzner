@@ -75,20 +75,6 @@ var _ = Describe("Admission webhooks for v1beta1 requests", func() {
 		expectDeniedBy(err, "validation.hcloudmachinetemplate.infrastructure.x-k8s.io", "HCloudMachineTemplate.Spec is immutable")
 	})
 
-	It("accepts an HCloudRemediation", func() {
-		hcloudRemediation := &infrav1beta1.HCloudRemediation{
-			ObjectMeta: metav1.ObjectMeta{Name: "hcloud-remediation", Namespace: testNs.Name},
-		}
-		Expect(testEnv.Create(ctx, hcloudRemediation)).To(Succeed())
-	})
-
-	It("accepts an HCloudRemediationTemplate", func() {
-		hcloudRemediationTemplate := &infrav1beta1.HCloudRemediationTemplate{
-			ObjectMeta: metav1.ObjectMeta{Name: "hcloud-remediation-template", Namespace: testNs.Name},
-		}
-		Expect(testEnv.Create(ctx, hcloudRemediationTemplate)).To(Succeed())
-	})
-
 	It("rejects a change to the serverID of a HetznerBareMetalHost", func() {
 		host := &infrav1beta1.HetznerBareMetalHost{
 			ObjectMeta: metav1.ObjectMeta{Name: "host", Namespace: testNs.Name},

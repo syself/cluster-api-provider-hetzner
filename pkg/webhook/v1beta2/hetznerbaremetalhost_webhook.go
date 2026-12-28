@@ -28,7 +28,7 @@ import (
 	infrav1 "github.com/syself/cluster-api-provider-hetzner/api/v1beta2"
 )
 
-// HetznerBareMetalHostWebhook implements validating and defaulting webhook for HetznerBareMetalHost.
+// HetznerBareMetalHostWebhook implements the validating webhook for HetznerBareMetalHost.
 // +k8s:deepcopy-gen=false
 type HetznerBareMetalHostWebhook struct {
 	Client client.Client
