@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/hetznercloud/hcloud-go/v2/hcloud"
 	certificatesv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -290,7 +291,8 @@ func reconcileInfrastructure(ctx context.Context, clusterScope *scope.ClusterSco
 	emptyResult := reconcile.Result{}
 
 	// reconcile the load balancers
-	res, err := loadbalancer.NewService(clusterScope).Reconcile(ctx)
+	lbService := loadbalancer.NewService(clusterScope)
+	res, err := lbService.Reconcile(ctx)
 	if res != emptyResult {
 		return res, nil
 	}
@@ -303,19 +305,31 @@ func reconcileInfrastructure(ctx context.Context, clusterScope *scope.ClusterSco
 		return reconcile.Result{}, fmt.Errorf("failed to reconcile placement groups for HetznerCluster %s/%s: %w", hetznerCluster.Namespace, hetznerCluster.Name, err)
 	}
 
-	processControlPlaneEndpoint(hetznerCluster)
+	processControlPlaneEndpoint(hetznerCluster, lbService.LoadBalancer())
 
 	return reconcile.Result{}, nil
 }
 
-func processControlPlaneEndpoint(hetznerCluster *infrav1.HetznerCluster) {
+// processControlPlaneEndpoint sets the control plane endpoint and its condition. The load balancer lb
+// is nil if CAPH does not manage one.
+func processControlPlaneEndpoint(hetznerCluster *infrav1.HetznerCluster, lb *hcloud.LoadBalancer) {
 	if ptr.Deref(hetznerCluster.Spec.ControlPlaneLoadBalancer.Enabled, false) {
-		if hetznerCluster.Status.ControlPlaneLoadBalancer != nil && hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4 != "" {
-			defaultHost := hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4
+		// HCloud returns the public IPs of a load balancer even if its public interface is turned off.
+		// The load balancer is not reachable on them in that case.
+		publicInterfaceOff := lb != nil && !lb.PublicNet.Enabled
+
+		var publicIPv4 string
+		if hetznerCluster.Status.ControlPlaneLoadBalancer != nil && !publicInterfaceOff {
+			publicIPv4 = hetznerCluster.Status.ControlPlaneLoadBalancer.IPv4
+		}
+
+		// Without a public IPv4 the load balancer is not ready yet. The exception is a load balancer with its
+		// public interface turned off. It never gets a usable one, so a host set by the user is enough.
+		if publicIPv4 != "" || (publicInterfaceOff && hetznerCluster.Spec.ControlPlaneEndpoint.Host != "") {
 			defaultPort := hetznerCluster.Spec.ControlPlaneLoadBalancer.Port
 
 			if hetznerCluster.Spec.ControlPlaneEndpoint.Host == "" {
-				hetznerCluster.Spec.ControlPlaneEndpoint.Host = defaultHost
+				hetznerCluster.Spec.ControlPlaneEndpoint.Host = publicIPv4
 			}
 			if hetznerCluster.Spec.ControlPlaneEndpoint.Port == 0 {
 				hetznerCluster.Spec.ControlPlaneEndpoint.Port = defaultPort
@@ -330,12 +344,15 @@ func processControlPlaneEndpoint(hetznerCluster *infrav1.HetznerCluster) {
 
 			hetznerCluster.Status.Initialization.Provisioned = ptr.To(true)
 		} else {
-			const msg = "enabled LoadBalancer but load balancer not ready yet"
+			msg := "enabled LoadBalancer but load balancer not ready yet"
+			if publicInterfaceOff {
+				msg = fmt.Sprintf("load balancer %q has its public interface turned off. Set spec.controlPlaneEndpoint.host to an address that the management cluster and the nodes can reach", lb.Name)
+			}
 			deprecatedv1beta1conditions.MarkFalse(hetznerCluster,
 				infrav1.ControlPlaneEndpointSetV1Beta1Condition,
 				infrav1.ControlPlaneEndpointNotSetV1Beta1Reason,
 				clusterv1.ConditionSeverityWarning,
-				msg)
+				"%s", msg)
 
 			conditions.Set(hetznerCluster, metav1.Condition{
 				Type:    infrav1.HetznerClusterControlPlaneEndpointSetCondition,

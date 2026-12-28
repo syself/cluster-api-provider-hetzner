@@ -46,6 +46,9 @@ import (
 // Service is a struct with the cluster scope to reconcile load balancers.
 type Service struct {
 	scope *scope.ClusterScope
+
+	// loadBalancer is the load balancer as Reconcile read it from HCloud.
+	loadBalancer *hcloud.LoadBalancer
 }
 
 // NewService creates a new service object.
@@ -89,6 +92,7 @@ func (s *Service) Reconcile(ctx context.Context) (reconcile.Result, error) {
 		}
 	}
 
+	s.loadBalancer = lb
 	s.scope.HetznerCluster.Status.ControlPlaneLoadBalancer = statusFromHCloudLB(lb, s.scope.HetznerCluster.Status.Network != nil, int(s.scope.HetznerCluster.Spec.ControlPlaneEndpoint.Port), log)
 
 	// check whether load balancer name, algorithm or type has been changed
@@ -1019,6 +1023,12 @@ func (s *Service) ownExistingLoadBalancer(ctx context.Context) (*hcloud.LoadBala
 	}
 
 	return lb, nil
+}
+
+// LoadBalancer returns the load balancer that the last call of Reconcile found or created. It is nil
+// if there is none.
+func (s *Service) LoadBalancer() *hcloud.LoadBalancer {
+	return s.loadBalancer
 }
 
 // publicIPString returns "" for an address the load balancer does not have. Calling String() on a
