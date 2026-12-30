@@ -18,6 +18,7 @@ limitations under the License.
 package robotclient
 
 import (
+	"crypto/tls"
 	"net/http"
 	"regexp"
 	"runtime/debug"
@@ -84,7 +85,7 @@ func (f *factory) NewClient(creds Credentials) Client {
 	client := &http.Client{
 		Timeout: f.timeout,
 		Transport: &LoggingTransport{
-			roundTripper: http.DefaultTransport,
+			roundTripper: f.transport,
 			log:          ctrl.Log.WithName("robot-api"),
 		},
 	}
@@ -95,13 +96,27 @@ func (f *factory) NewClient(creds Credentials) Client {
 
 type factory struct {
 	timeout time.Duration
+	// transport is shared by all clients of this factory, so that they can reuse connections.
+	transport http.RoundTripper
 }
 
 var _ = Factory(&factory{})
 
 // NewFactory creates a new factory for Robot API clients.
 func NewFactory() Factory {
-	return &factory{timeout: requestTimeout}
+	return &factory{timeout: requestTimeout, transport: newTransport()}
+}
+
+// newTransport returns a transport that only uses HTTP/1.1. Robot also supports HTTP/2, but there Go
+// keeps using the same connection after a timeout. If that connection is dead, every retry times out
+// too. With HTTP/1.1, Go closes the connection after a timeout and the retry can use a new one.
+func newTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
+	// The TLS config from Clone still offers HTTP/2 to the server, so we replace it.
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	return transport
 }
 
 var _ = Client(&realHetznerRobotClient{})

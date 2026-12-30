@@ -17,8 +17,10 @@ limitations under the License.
 package robotclient
 
 import (
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,36 +61,68 @@ func TestRobotCallTimesOut(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		for _, protocol := range []string{"HTTP/1.1", "HTTP/2.0"} {
-			t.Run(tt.name+" "+protocol, func(t *testing.T) {
-				stop := make(chan struct{})
-				gotProtocol := make(chan string, 1)
-				server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					gotProtocol <- r.Proto
-					tt.answer(w)
-					<-stop
-				}))
-				server.EnableHTTP2 = protocol == "HTTP/2.0"
-				server.StartTLS()
-				t.Cleanup(server.Close)
-				t.Cleanup(func() { close(stop) })
-				setDefaultTransport(t, server.Client().Transport)
+		t.Run(tt.name, func(t *testing.T) {
+			stop := make(chan struct{})
+			gotRequest := make(chan struct{}, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				gotRequest <- struct{}{}
+				tt.answer(w)
+				<-stop
+			}))
+			t.Cleanup(server.Close)
+			t.Cleanup(func() { close(stop) })
 
-				start := time.Now()
-				err := setBMServerName(t, newTestClient(testTimeout, server.URL))
+			start := time.Now()
+			err := setBMServerName(t, newTestClient(testTimeout, newTransport(), server.URL))
 
-				require.Error(t, err)
-				require.True(t, sshclient.IsTimeoutError(err), "%T: %v", err, err)
-				require.GreaterOrEqual(t, time.Since(start), testTimeout)
-				select {
-				case got := <-gotProtocol:
-					require.Equal(t, protocol, got)
-				default:
-					t.Fatal("the request did not reach the server")
-				}
-			})
-		}
+			require.Error(t, err)
+			require.True(t, sshclient.IsTimeoutError(err), "%T: %v", err, err)
+			require.GreaterOrEqual(t, time.Since(start), testTimeout)
+			require.Len(t, gotRequest, 1, "the request did not reach the server")
+		})
 	}
+}
+
+func TestRetryAfterTimeoutUsesNewConnection(t *testing.T) {
+	stop := make(chan struct{})
+	var mu sync.Mutex
+	var deadConnection string
+	var protocols []string
+	// The server never answers on the first connection. It answers on all other connections.
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		if deadConnection == "" {
+			deadConnection = r.RemoteAddr
+		}
+		isDead := r.RemoteAddr == deadConnection
+		protocols = append(protocols, r.Proto)
+		mu.Unlock()
+
+		if isDead {
+			<-stop
+			return
+		}
+		_, _ = w.Write([]byte(`{"server":{"server_number":42,"server_name":"bm-test"}}`))
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(stop) })
+
+	transport := NewFactory().(*factory).transport.(*http.Transport)
+	transport.TLSClientConfig.RootCAs = x509.NewCertPool()
+	transport.TLSClientConfig.RootCAs.AddCert(server.Certificate())
+	t.Cleanup(transport.CloseIdleConnections)
+
+	err := setBMServerName(t, newTestClient(testTimeout, transport, server.URL))
+	require.True(t, sshclient.IsTimeoutError(err), "%T: %v", err, err)
+
+	// The controller creates a new client for every reconcile. All of them share the transport.
+	require.NoError(t, setBMServerName(t, newTestClient(maxWait, transport, server.URL)))
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{"HTTP/1.1", "HTTP/1.1"}, protocols)
 }
 
 func TestTLSHandshakeTimeoutIsATimeoutError(t *testing.T) {
@@ -97,11 +131,10 @@ func TestTLSHandshakeTimeoutIsATimeoutError(t *testing.T) {
 	server := httptest.NewUnstartedServer(nil)
 	t.Cleanup(func() { _ = server.Listener.Close() })
 
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := newTransport()
 	transport.TLSHandshakeTimeout = testTimeout
-	setDefaultTransport(t, transport)
 
-	err := setBMServerName(t, newTestClient(requestTimeout, "https://"+server.Listener.Addr().String()))
+	err := setBMServerName(t, newTestClient(requestTimeout, transport, "https://"+server.Listener.Addr().String()))
 
 	require.ErrorContains(t, err, "net/http: TLS handshake timeout")
 	require.True(t, sshclient.IsTimeoutError(err), "%T: %v", err, err)
@@ -113,7 +146,7 @@ func TestRobotAnswersInTime(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	bmServer, err := newTestClient(requestTimeout, server.URL).GetBMServer(42)
+	bmServer, err := newTestClient(requestTimeout, newTransport(), server.URL).GetBMServer(42)
 
 	require.NoError(t, err)
 	require.Equal(t, "bm-test", bmServer.Name)
@@ -121,21 +154,22 @@ func TestRobotAnswersInTime(t *testing.T) {
 
 func TestNewFactoryClientUsesRequestTimeout(t *testing.T) {
 	var deadline time.Time
-	setDefaultTransport(t, roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+	f := NewFactory().(*factory)
+	f.transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		deadline, _ = req.Context().Deadline()
 		return nil, http.ErrServerClosed
-	}))
+	})
 
 	start := time.Now()
-	_, err := NewFactory().NewClient(Credentials{Username: "user", Password: "password"}).GetBMServer(42)
+	_, err := f.NewClient(Credentials{Username: "user", Password: "password"}).GetBMServer(42)
 
 	require.ErrorIs(t, err, http.ErrServerClosed)
 	require.WithinDuration(t, start.Add(time.Minute), deadline, 5*time.Second)
 }
 
 // newTestClient returns the client that NewClient creates, but it calls url instead of Robot.
-func newTestClient(timeout time.Duration, url string) Client {
-	f := &factory{timeout: timeout}
+func newTestClient(timeout time.Duration, transport http.RoundTripper, url string) Client {
+	f := &factory{timeout: timeout, transport: transport}
 	c := f.NewClient(Credentials{Username: "user", Password: "password"})
 	c.(*realHetznerRobotClient).client.(*hrobot.Client).SetBaseURL(url)
 	return c
@@ -156,14 +190,6 @@ func setBMServerName(t *testing.T, c Client) error {
 		t.Fatalf("SetBMServerName still waits after %s", maxWait)
 		return nil
 	}
-}
-
-// setDefaultTransport replaces http.DefaultTransport, which NewClient uses, until the test ends.
-func setDefaultTransport(t *testing.T, transport http.RoundTripper) {
-	t.Helper()
-	old := http.DefaultTransport
-	http.DefaultTransport = transport
-	t.Cleanup(func() { http.DefaultTransport = old })
 }
 
 type roundTripperFunc func(*http.Request) (*http.Response, error)
