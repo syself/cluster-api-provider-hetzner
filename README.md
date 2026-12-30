@@ -47,9 +47,9 @@ Key benefits include:
 - **Declarative**: Specify the desired state of your infrastructure and let the operators do the rest, ensuring repeatability and idempotency
 - **Kubernetes native**: Everything is a Kubernetes resource, meaning you can use tools you're already familiar with while working with CAPH
 
-CAPH enables you to have DIY Kubernetes on Hetzner at any scale, with full control over your infrastructure and clusters configuration.
+CAPH is an open-source building block for teams running DIY Kubernetes on Hetzner with Cluster API. You keep full control over your infrastructure and cluster configuration, and you operate Cluster API, OS images, upgrades, and CVE patching yourself.
 
-If you want a batteries-included solution instead, you can try [Syself](https://syself.com) free for 14 days.
+If you want managed Kubernetes on Hetzner without dealing with Cluster API complexity or day-2 cluster maintenance, take a look at [Syself Autopilot](https://syself.com/hetzner). Your servers and clusters still run in your own Hetzner account, and you can compare both approaches in [Syself Autopilot vs CAPH](https://syself.com/compare/syself-vs-caph).
 
 ## 📖 Documentation
 
@@ -80,7 +80,7 @@ Reference images are available in kubernetes-sigs/image-builder.
 
 If it's not possible to pre-install these prerequisites, [custom scripts can be deployed](/docs/caph/02-topics/03-node-image.md) through the kubeadm config.
 
-In case you want a solution with managed node images, [Syself](https://syself.com) might be interesting for you.
+If you do not want to build and maintain OS images yourself, [Syself Autopilot](https://syself.com/hetzner) handles the operating system, tested cluster upgrades, and daily CVE patching for you.
 
 ## 🤝 Getting Involved and Contributing
 

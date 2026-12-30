@@ -9,7 +9,7 @@ ogDescription: Automate Kubernetes on Hetzner with Cluster API production setup.
 This guide goes through all the necessary steps to create a cluster on Hetzner infrastructure (on HCloud).
 
 > [!NOTE]
-> The cluster templates used in the repository and in this guide for creating clusters are for development purposes only. These templates are not advised to be used in the production environment. However, the software is production-ready and users use it in their production environment. Make your clusters production-ready with the help of Syself Autopilot. For more information, contact <contact@syself.com>.
+> The cluster templates in this repository and guide are for development only, not production. CAPH itself is used in production by teams that build and maintain their own Cluster API setup. If you want production Kubernetes in your own Hetzner account without operating CAPH or cluster lifecycle maintenance yourself, [Syself Autopilot](https://syself.com/hetzner) is a separate managed Kubernetes platform rather than an add-on to these templates. Compare both options in [Syself Autopilot vs CAPH](https://syself.com/compare/syself-vs-caph), or [book a call](https://syself.com/demo) with our engineers.
 
 There are certain prerequisites that you need to comply with before getting started with this guide.
 
