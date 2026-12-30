@@ -6,6 +6,9 @@ metatitle: "CAPH: Cluster API Provider for Hetzner"
 
 Welcome to the official documentation for the Cluster API Provider Hetzner (CAPH). If you are new to it, you can keep reading the Getting Started section, the Quickstart guide will walk you through your first cluster setup.
 
+> [!NOTE]
+> CAPH is independently maintained by Syself as an open-source DIY building block for teams running Cluster API on Hetzner. If you want production Kubernetes in your own Hetzner account without running Cluster API, OS images, upgrades, and CVE patching yourself, use [Syself Autopilot](https://syself.com/hetzner) instead. See [Syself Autopilot vs CAPH](https://syself.com/compare/syself-vs-caph) for the full comparison.
+
 ## What is the Cluster API Provider Hetzner
 
 CAPH is a Kubernetes Cluster API provider that facilitates the deployment and management of self-managed Kubernetes clusters on Hetzner infrastructure. The provider supports both cloud and bare-metal instances for consistent, scalable, and production-ready cluster operations.
