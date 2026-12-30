@@ -60,6 +60,11 @@ const (
 	// connSweepInterval is how often the idle sweep runs.
 	connSweepInterval = 30 * time.Second
 
+	// sshHandshakeTimeout is how long the SSH handshake may take after the TCP
+	// connection is open. It is longer than sshTimeOut, the timeout of the TCP
+	// connection, because sshd can be slow on an overloaded server.
+	sshHandshakeTimeout = 15 * time.Second
+
 	// connKeepAliveRequest is used to cheaply check whether a pooled connection
 	// is still alive before handing it out. It is not a real SSH protocol
 	// feature: the "name@domain" form (RFC 4251 4.6.1) marks it as a
@@ -294,6 +299,9 @@ type sshFactory struct {
 
 	idleTimeout   time.Duration
 	sweepInterval time.Duration
+
+	// handshakeTimeout is the timeout of the SSH handshake. It is a field so that tests can change it.
+	handshakeTimeout time.Duration
 }
 
 // NewFactory creates a new factory for SSH clients. When ctx is done, the
@@ -308,9 +316,10 @@ func NewFactory(ctx context.Context) Factory {
 // timeout/sweep interval so they don't have to wait connIdleTimeout for real.
 func newFactory(ctx context.Context, idleTimeout, sweepInterval time.Duration) *sshFactory {
 	f := &sshFactory{
-		conns:         make(map[connKey]*pooledConn),
-		idleTimeout:   idleTimeout,
-		sweepInterval: sweepInterval,
+		conns:            make(map[connKey]*pooledConn),
+		idleTimeout:      idleTimeout,
+		sweepInterval:    sweepInterval,
+		handshakeTimeout: sshHandshakeTimeout,
 	}
 
 	// Close idle connections periodically
@@ -448,7 +457,12 @@ func (f *sshFactory) evictIdleConns() {
 	f.mu.Lock()
 	var toClose []*pooledConn
 	for key, pc := range f.conns {
-		pc.mu.Lock()
+		// getSSHClient holds pc.mu while it checks the connection or connects to the server. We
+		// must not wait for that, because we hold f.mu here and the commands to all other servers
+		// need f.mu. We check this connection again in the next run.
+		if !pc.mu.TryLock() {
+			continue
+		}
 		// An entry whose dial failed has no client, but it still needs to be
 		// removed, so do not check client here.
 		idle := pc.inUse == 0 && now.Sub(pc.lastUsed) > f.idleTimeout
@@ -901,13 +915,14 @@ func IsTimeoutError(err error) bool {
 // reused by a later call for the same machine.
 //
 // pc.mu is held for the entire call, including the liveness probe and, on a
-// miss, the full dial (TCP connect + SSH handshake), which takes around
-// 2*sshTimeOut at worst. That serializes concurrent callers targeting the same
-// (ip, port, keyHash), which is deliberate: it guarantees at most one dial in
-// flight per pooled entry, so two callers racing to establish the same
+// miss, the full dial (TCP connect + SSH handshake). The probe and the TCP
+// connect take up to sshTimeOut each, and the SSH handshake up to
+// sshHandshakeTimeout. Holding the lock serializes concurrent callers targeting
+// the same (ip, port, keyHash), which is deliberate: it guarantees at most one
+// dial in flight per pooled entry, so two callers racing to establish the same
 // connection can't both pay for a handshake or clobber each other's pc.client
-// write. Releasing the lock before dialing would remove that guarantee. This
-// is a non-issue in practice because each host is normally driven by a single
+// write. Releasing the lock before dialing would remove that guarantee. This is
+// a non-issue in practice because each host is normally driven by a single
 // reconciler goroutine at a time; if that ever changes for a given (ip, port,
 // key), calls to it will queue up behind this lock rather than run
 // concurrently.
@@ -959,7 +974,8 @@ func isConnAlive(client *ssh.Client) bool {
 	}
 }
 
-// dial opens a brand new TCP connection and performs the SSH handshake.
+// dial opens a brand new TCP connection and performs the SSH handshake. Each of
+// the two steps has its own timeout.
 func (c *sshClient) dial(ctx context.Context) (*ssh.Client, error) {
 	// Create the Signer for this private key.
 	signer, err := ssh.ParsePrivateKey([]byte(c.privateSSHKey))
@@ -974,7 +990,6 @@ func (c *sshClient) dial(ctx context.Context) (*ssh.Client, error) {
 			ssh.PublicKeys(signer),
 		},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //#nosec
-		Timeout:         sshTimeOut,
 	}
 
 	addr := net.JoinHostPort(c.ip, strconv.Itoa(c.port))
@@ -986,17 +1001,37 @@ func (c *sshClient) dial(ctx context.Context) (*ssh.Client, error) {
 		return nil, fmt.Errorf("failed to dial ssh (%s): %w", c.connectionDetails(), err)
 	}
 
+	handshakeDetails := fmt.Sprintf("%s handshakeTimeout=%s", c.connectionDetails(), c.factory.handshakeTimeout)
+
+	// The timeout of net.Dialer is only for the TCP connection. Without this deadline we would wait
+	// forever for a server that accepts the TCP connection and does not answer the SSH handshake.
+	if err := conn.SetDeadline(time.Now().Add(c.factory.handshakeTimeout)); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("failed to set deadline for ssh handshake (%s): %w", handshakeDetails, err)
+	}
+
 	// If ctx fires during the SSH handshake, close the underlying conn so
 	// NewClientConn returns. stop() deregisters the callback on normal exit.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
 	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, config)
+	if err == nil {
+		// Remove the deadline, because it would also stop the commands that use this connection later.
+		err = conn.SetDeadline(time.Time{})
+	}
 	if err != nil {
+		// ssh.NewClientConn closes conn when it fails, but conn is still open when SetDeadline failed.
+		_ = conn.Close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("failed ssh handshake (%s): %w", c.connectionDetails(), ctxErr)
+			return nil, fmt.Errorf("failed ssh handshake (%s): %w", handshakeDetails, ctxErr)
 		}
-		return nil, fmt.Errorf("failed ssh handshake (%s): %w", c.connectionDetails(), err)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			// The original error contains the local port, which is different for each connection. The
+			// message of a condition would then change with each retry.
+			err = os.ErrDeadlineExceeded
+		}
+		return nil, fmt.Errorf("failed ssh handshake (%s): %w", handshakeDetails, err)
 	}
 	return ssh.NewClient(sshConn, chans, reqs), nil
 }
