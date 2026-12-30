@@ -990,7 +990,6 @@ func (c *sshClient) dial(ctx context.Context) (*ssh.Client, error) {
 			ssh.PublicKeys(signer),
 		},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //#nosec
-		Timeout:         sshTimeOut,
 	}
 
 	addr := net.JoinHostPort(c.ip, strconv.Itoa(c.port))
@@ -1002,12 +1001,13 @@ func (c *sshClient) dial(ctx context.Context) (*ssh.Client, error) {
 		return nil, fmt.Errorf("failed to dial ssh (%s): %w", c.connectionDetails(), err)
 	}
 
-	// The timeout of net.Dialer is only for the TCP connection, and ssh.NewClientConn ignores
-	// config.Timeout. Without this deadline we would wait forever for a server that accepts the TCP
-	// connection and does not answer the SSH handshake.
+	handshakeDetails := fmt.Sprintf("%s handshakeTimeout=%s", c.connectionDetails(), c.factory.handshakeTimeout)
+
+	// The timeout of net.Dialer is only for the TCP connection. Without this deadline we would wait
+	// forever for a server that accepts the TCP connection and does not answer the SSH handshake.
 	if err := conn.SetDeadline(time.Now().Add(c.factory.handshakeTimeout)); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("failed to set deadline for ssh handshake (%s): %w", c.connectionDetails(), err)
+		return nil, fmt.Errorf("failed to set deadline for ssh handshake (%s): %w", handshakeDetails, err)
 	}
 
 	// If ctx fires during the SSH handshake, close the underlying conn so
@@ -1024,14 +1024,14 @@ func (c *sshClient) dial(ctx context.Context) (*ssh.Client, error) {
 		// ssh.NewClientConn closes conn when it fails, but conn is still open when SetDeadline failed.
 		_ = conn.Close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("failed ssh handshake (%s): %w", c.connectionDetails(), ctxErr)
+			return nil, fmt.Errorf("failed ssh handshake (%s): %w", handshakeDetails, ctxErr)
 		}
 		if errors.Is(err, os.ErrDeadlineExceeded) {
 			// The original error contains the local port, which is different for each connection. The
 			// message of a condition would then change with each retry.
 			err = os.ErrDeadlineExceeded
 		}
-		return nil, fmt.Errorf("failed ssh handshake (%s): %w", c.connectionDetails(), err)
+		return nil, fmt.Errorf("failed ssh handshake (%s): %w", handshakeDetails, err)
 	}
 	return ssh.NewClient(sshConn, chans, reqs), nil
 }
@@ -1105,8 +1105,7 @@ func (c *sshClient) runSSH(ctx context.Context, command string) Output {
 }
 
 func (c *sshClient) connectionDetails() string {
-	return fmt.Sprintf("user=%s host=%s port=%d timeout=%s handshakeTimeout=%s",
-		sshUser, c.ip, c.port, sshTimeOut, c.factory.handshakeTimeout)
+	return fmt.Sprintf("user=%s host=%s port=%d timeout=%s", sshUser, c.ip, c.port, sshTimeOut)
 }
 
 func removeUselessLinesFromCloudInitOutput(s string) string {

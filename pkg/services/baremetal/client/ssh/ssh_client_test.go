@@ -540,6 +540,7 @@ func Test_HandshakeTimesOut(t *testing.T) {
 
 			require.GreaterOrEqual(t, time.Since(start), factory.handshakeTimeout)
 			require.ErrorContains(t, out.Err, "failed ssh handshake")
+			require.ErrorContains(t, out.Err, "handshakeTimeout=300ms")
 			require.True(t, IsTimeoutError(out.Err), "want a timeout error, got: %v", out.Err)
 			require.True(t, IsTimeoutError(fmt.Errorf("wrapped: %w", out.Err)))
 			require.NotContains(t, out.Err.Error(), "->", "the error should not contain the local port")
