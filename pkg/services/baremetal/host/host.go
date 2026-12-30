@@ -22,7 +22,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -218,13 +217,8 @@ func (s *Service) actionPreparing(ctx context.Context) actionResult {
 			s.setHostError(infrav1.ErrorTypePermanent, msg)
 			return actionStop{}
 		}
-		if errors.Is(err, os.ErrDeadlineExceeded) {
-			// If the Hetzner API returns this, we just want to retry later:
-			// Get "https://robot-ws.your-server.de/server/1234": net/http: TLS handshake timeout
-			s.scope.Info("GetBMServer timed out, will retry later", "error", err)
-			return actionContinue{
-				delay: 10 * time.Second,
-			}
+		if sshclient.IsTimeoutError(err) {
+			return s.handleRobotTimeout(err, "GetBMServer")
 		}
 		return actionError{err: fmt.Errorf("failed to get bare metal server: %w", err)}
 	}
@@ -1605,25 +1599,24 @@ func (s *Service) actionImageInstallingCustomProvisioner(ctx context.Context, ss
 
 	case sshclient.CustomProvisionerStateFinishedSuccessfully:
 		// IMAGE_URL_DONE was found in the stdout.
-		s.scope.Info("CustomProvisionerOutput", "logFile", logFile)
-
 		outputJSON, err := sshClient.ReadOutputJSON(ctx)
 		if err != nil {
 			s.scope.Error(err, "failed to read output.json")
 			return actionContinue{delay: 10 * time.Second}
 		}
+
+		actResult := s.setServerNameAfterInstall()
+		if _, isContinue := actResult.(actionContinue); isContinue {
+			// Robot did not answer in time. We log the output below only after Robot answered, because
+			// otherwise we would log it again on every retry.
+			return actResult
+		}
+
+		s.scope.Info("CustomProvisionerOutput", "logFile", logFile)
 		s.scope.Info("CustomProvisionerOutputJSON", "outputJSON", outputJSON)
 
-		// Update name in robot API
-		if _, err := s.scope.RobotClient.SetBMServerName(int(s.scope.HetznerBareMetalHost.Spec.ServerID), s.scope.Hostname()); err != nil {
-			s.scope.EventRecorder.Event(
-				s.scope.HetznerBareMetalHost,
-				corev1.EventTypeWarning,
-				"SetBMServerNameFailed",
-				err.Error(),
-			)
-			s.handleRobotRateLimitExceeded(err, "SetBMServerName")
-			return actionError{err: fmt.Errorf("failed to update name of host in robot API: %w", err)}
+		if _, isComplete := actResult.(actionComplete); !isComplete {
+			return actResult
 		}
 
 		// Reboot via SSH
@@ -2123,6 +2116,13 @@ func (s *Service) actionImageInstallingFinished(ctx context.Context, sshClient s
 			PostInstallScriptFinished, output)}
 	}
 
+	actResult := s.setServerNameAfterInstall()
+	if _, isContinue := actResult.(actionContinue); isContinue {
+		// Robot did not answer in time. We report the output below only after Robot answered, because
+		// otherwise we would send the event again on every retry.
+		return actResult
+	}
+
 	s.scope.EventRecorder.Event(
 		s.scope.HetznerBareMetalHost,
 		corev1.EventTypeNormal,
@@ -2131,24 +2131,8 @@ func (s *Service) actionImageInstallingFinished(ctx context.Context, sshClient s
 	)
 	s.scope.Info("InstallImageOutput", "output", output)
 
-	// Update name in robot API
-	if _, err := s.scope.RobotClient.SetBMServerName(int(s.scope.HetznerBareMetalHost.Spec.ServerID), s.scope.Hostname()); err != nil {
-		if errors.Is(err, os.ErrDeadlineExceeded) {
-			// If the Hetzner API returns this, we just want to retry later:
-			// Post "https://robot-ws.your-server.de/server/1234": net/http: TLS handshake timeout
-			s.scope.Info("SetBMServerName timed out, will retry later", "error", err)
-			return actionContinue{
-				delay: 10 * time.Second,
-			}
-		}
-		s.scope.EventRecorder.Event(
-			s.scope.HetznerBareMetalHost,
-			corev1.EventTypeWarning,
-			"SetBMServerNameFailed",
-			err.Error(),
-		)
-		s.handleRobotRateLimitExceeded(err, "SetBMServerName")
-		return actionError{err: fmt.Errorf("failed to update name of host in robot API: %w", err)}
+	if _, isComplete := actResult.(actionComplete); !isComplete {
+		return actResult
 	}
 
 	out := sshClient.Reboot(ctx)
@@ -2171,6 +2155,28 @@ func (s *Service) actionImageInstallingFinished(ctx context.Context, sshClient s
 	s.scope.HetznerBareMetalHost.ClearError()
 	setOngoingReboot(s.scope.HetznerBareMetalHost, infrav1.RebootTypeSSH, msg)
 	return actionComplete{}
+}
+
+// setServerNameAfterInstall changes the name of the server in Robot after the image is installed. It
+// returns actionContinue if Robot does not answer in time. The host then stays in image-installing and we
+// change the name again later. An actionError would send the host back to preparing, and we would install
+// the image a second time.
+func (s *Service) setServerNameAfterInstall() actionResult {
+	_, err := s.scope.RobotClient.SetBMServerName(int(s.scope.HetznerBareMetalHost.Spec.ServerID), s.scope.Hostname())
+	if err == nil {
+		return actionComplete{}
+	}
+	if sshclient.IsTimeoutError(err) {
+		return s.handleRobotTimeout(err, "SetBMServerName")
+	}
+	s.scope.EventRecorder.Event(
+		s.scope.HetznerBareMetalHost,
+		corev1.EventTypeWarning,
+		"SetBMServerNameFailed",
+		err.Error(),
+	)
+	s.handleRobotRateLimitExceeded(err, "SetBMServerName")
+	return actionError{err: fmt.Errorf("failed to update name of host in robot API: %w", err)}
 }
 
 func (s *Service) createAutoSetupInput(ctx context.Context, sshClient sshclient.Client) (autoSetupInput, actionResult) {
@@ -3211,6 +3217,36 @@ func (s *Service) handleRobotRateLimitExceeded(err error, functionName string) {
 			msg,
 		)
 	}
+}
+
+// handleRobotTimeout reports in the ProvisionSucceeded condition and in an event that the Robot API did not
+// answer in time. An example of err is
+// `Get "https://robot-ws.your-server.de/server/1234": net/http: TLS handshake timeout`.
+// The returned actionContinue calls the same action again after 10 seconds.
+func (s *Service) handleRobotTimeout(err error, functionName string) actionResult {
+	msg := fmt.Sprintf("Robot API did not answer %s in time, will retry: %s", functionName, err.Error())
+	deprecatedv1beta1conditions.MarkFalse(
+		s.scope.HetznerBareMetalHost,
+		infrav1.ProvisionSucceededV1Beta1Condition,
+		infrav1.RobotAPITimeoutV1Beta1Reason,
+		clusterv1.ConditionSeverityWarning,
+		"%s",
+		msg,
+	)
+	conditions.Set(s.scope.HetznerBareMetalHost, metav1.Condition{
+		Type:    infrav1.HetznerBareMetalHostProvisionSucceededCondition,
+		Status:  metav1.ConditionFalse,
+		Reason:  infrav1.HetznerBareMetalHostRobotAPITimeoutReason,
+		Message: msg,
+	})
+	s.scope.EventRecorder.Event(
+		s.scope.HetznerBareMetalHost,
+		corev1.EventTypeWarning,
+		infrav1.HetznerBareMetalHostRobotAPITimeoutReason,
+		msg,
+	)
+	s.scope.Info(msg)
+	return actionContinue{delay: 10 * time.Second}
 }
 
 // hasJustRebooted returns true if a reboot was done during the last seconds.

@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"regexp"
 	"runtime/debug"
+	"time"
 
 	"github.com/go-logr/logr"
 	hrobot "github.com/syself/hrobot-go"
@@ -29,6 +30,12 @@ import (
 
 	infrav1 "github.com/syself/cluster-api-provider-hetzner/api/v1beta2"
 )
+
+// requestTimeout is the timeout for one call to the Robot API, including the time to read the body.
+// Robot may still run a request after we stopped waiting for the answer. We would then send the same
+// request again, for example a second reboot. A short timeout would make this more likely, so we wait
+// for one minute.
+const requestTimeout = time.Minute
 
 // Client collects all methods used by the controller in the robot API.
 type Client interface {
@@ -75,6 +82,7 @@ func (lt *LoggingTransport) RoundTrip(req *http.Request) (resp *http.Response, e
 // NewClient creates new robot clients.
 func (f *factory) NewClient(creds Credentials) Client {
 	client := &http.Client{
+		Timeout: f.timeout,
 		Transport: &LoggingTransport{
 			roundTripper: http.DefaultTransport,
 			log:          ctrl.Log.WithName("robot-api"),
@@ -85,13 +93,15 @@ func (f *factory) NewClient(creds Credentials) Client {
 	}
 }
 
-type factory struct{}
+type factory struct {
+	timeout time.Duration
+}
 
 var _ = Factory(&factory{})
 
-// NewFactory creates a new factory for HCloud clients.
+// NewFactory creates a new factory for Robot API clients.
 func NewFactory() Factory {
-	return &factory{}
+	return &factory{timeout: requestTimeout}
 }
 
 var _ = Client(&realHetznerRobotClient{})
