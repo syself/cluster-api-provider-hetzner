@@ -363,7 +363,7 @@ func getHbmmWithConstantHostname(ctx context.Context, csrUsername string, cluste
 			clusterv1.ClusterNameLabel, clusterFromCSR, err)
 	}
 
-	selector.Add(*req)
+	selector = selector.Add(*req)
 
 	if err := mCluster.List(ctx, hList, &client.ListOptions{
 		LabelSelector: selector,
