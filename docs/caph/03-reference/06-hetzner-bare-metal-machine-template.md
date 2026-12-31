@@ -129,7 +129,7 @@ Defines the volume name.
 Defines the mount path.
 </PropField>
 
-<PropField name="template.spec.installImage.logicalVolumeDefinitions.fileSystem" type="string" required={true}>
+<PropField name="template.spec.installImage.logicalVolumeDefinitions.filesystem" type="string" required={true}>
 Defines the file system.
 </PropField>
 
