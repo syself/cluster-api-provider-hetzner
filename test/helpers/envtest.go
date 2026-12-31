@@ -225,12 +225,6 @@ func NewTestEnvironment() *TestEnvironment {
 	if err := (&webhookv1beta2.HetznerBareMetalRemediationTemplateWebhook{}).SetupWebhookWithManager(mgr); err != nil {
 		klog.Fatalf("failed to set up webhook with manager for HetznerBareMetalRemediationTemplate: %s", err)
 	}
-	if err := (&webhookv1beta2.HCloudRemediationWebhook{}).SetupWebhookWithManager(mgr); err != nil {
-		klog.Fatalf("failed to set up webhook with manager for HCloudRemediation: %s", err)
-	}
-	if err := (&webhookv1beta2.HCloudRemediationTemplateWebhook{}).SetupWebhookWithManager(mgr); err != nil {
-		klog.Fatalf("failed to set up webhook with manager for HCloudRemediationTemplate: %s", err)
-	}
 
 	return &TestEnvironment{
 		Manager:           mgr,
