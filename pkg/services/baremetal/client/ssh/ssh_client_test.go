@@ -28,10 +28,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 )
@@ -146,6 +148,7 @@ type fakeSSHServer struct {
 	mu             sync.Mutex
 	handshakeCount int
 	rawConns       []net.Conn
+	execDelay      time.Duration
 }
 
 func newFakeSSHServer(t *testing.T) *fakeSSHServer {
@@ -215,6 +218,10 @@ func (s *fakeSSHServer) handleConn(conn net.Conn, config *ssh.ServerConfig) {
 				if req.WantReply {
 					_ = req.Reply(true, nil)
 				}
+				s.mu.Lock()
+				execDelay := s.execDelay
+				s.mu.Unlock()
+				time.Sleep(execDelay)
 				_, _ = channel.Write([]byte("ok\n"))
 				_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
 				_ = channel.Close()
@@ -229,6 +236,13 @@ func (s *fakeSSHServer) handshakes() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.handshakeCount
+}
+
+// setExecDelay sets how long every following command runs.
+func (s *fakeSSHServer) setExecDelay(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.execDelay = d
 }
 
 // dropConnections forcibly closes every raw connection accepted so far, to
@@ -417,6 +431,202 @@ func Test_ConnectionPool_EvictClosesConnectionForIP(t *testing.T) {
 	out = client.GetHostName(ctx)
 	require.NoError(t, out.Err)
 	require.Equal(t, 2, server.handshakes(), "EvictConnectionsForIP should force the next call to dial a fresh connection")
+}
+
+// newHangingServer starts a TCP server that calls handle for each connection. After that it leaves
+// the connection open and does not answer anymore. It returns the address of the server and a
+// channel that gets a value for each accepted connection.
+func newHangingServer(t *testing.T, handle func(net.Conn)) (addr string, accepted <-chan struct{}) {
+	t.Helper()
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	acceptedChan := make(chan struct{}, 10)
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			acceptedChan <- struct{}{}
+			go func() {
+				defer conn.Close()
+				handle(conn)
+				<-t.Context().Done()
+			}()
+		}
+	}()
+	return ln.Addr().String(), acceptedChan
+}
+
+// neverAnswer is a handler for newHangingServer that does not send anything.
+func neverAnswer(net.Conn) {}
+
+func newTestInput(t *testing.T, addr string) Input {
+	t.Helper()
+	host, portStr, err := net.SplitHostPort(addr)
+	require.NoError(t, err)
+	port, err := strconv.Atoi(portStr)
+	require.NoError(t, err)
+	return Input{IP: host, Port: port, PrivateKey: generateTestClientKeyPEM(t)}
+}
+
+// returnsInTime reports whether f returns within 3 seconds. This is much longer than f needs, so
+// that the tests also pass on a slow computer.
+func returnsInTime(f func()) bool {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(3 * time.Second):
+		return false
+	}
+}
+
+func Test_HandshakeTimesOut(t *testing.T) {
+	hostKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	signer, err := ssh.NewSignerFromKey(hostKey)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name   string
+		handle func(net.Conn)
+	}{
+		{
+			name:   "server does not send anything",
+			handle: neverAnswer,
+		},
+		{
+			name: "server stops answering before the key exchange",
+			handle: func(conn net.Conn) {
+				_, _ = conn.Write([]byte("SSH-2.0-test\r\n"))
+			},
+		},
+		{
+			name: "server stops answering during authentication",
+			handle: func(conn net.Conn) {
+				config := &ssh.ServerConfig{
+					PublicKeyCallback: func(_ ssh.ConnMetadata, _ ssh.PublicKey) (*ssh.Permissions, error) {
+						<-t.Context().Done()
+						return nil, t.Context().Err()
+					},
+				}
+				config.AddHostKey(signer)
+				_, _, _, _ = ssh.NewServerConn(conn, config)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			addr, _ := newHangingServer(t, tt.handle)
+			factory := newFactory(t.Context(), time.Hour, time.Hour)
+			factory.handshakeTimeout = 300 * time.Millisecond
+			client := factory.NewClient(newTestInput(t, addr))
+
+			var out Output
+			start := time.Now()
+			require.True(t, returnsInTime(func() { out = client.GetHostName(t.Context()) }),
+				"the handshake should time out")
+
+			require.GreaterOrEqual(t, time.Since(start), factory.handshakeTimeout)
+			require.ErrorContains(t, out.Err, "failed ssh handshake")
+			require.ErrorContains(t, out.Err, "handshakeTimeout=300ms")
+			require.True(t, IsTimeoutError(out.Err), "want a timeout error, got: %v", out.Err)
+			require.True(t, IsTimeoutError(fmt.Errorf("wrapped: %w", out.Err)))
+			require.NotContains(t, out.Err.Error(), "->", "the error should not contain the local port")
+		})
+	}
+}
+
+func Test_HandshakeReturnsContextErrorWhenCanceled(t *testing.T) {
+	addr, accepted := newHangingServer(t, neverAnswer)
+	factory := newFactory(t.Context(), time.Hour, time.Hour)
+	factory.handshakeTimeout = time.Hour
+	client := factory.NewClient(newTestInput(t, addr))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		<-accepted
+		cancel()
+	}()
+
+	var out Output
+	require.True(t, returnsInTime(func() { out = client.GetHostName(ctx) }),
+		"canceling ctx should stop the handshake")
+	require.ErrorIs(t, out.Err, context.Canceled)
+}
+
+func Test_ConnectionPool_CommandCanRunLongerThanHandshakeTimeout(t *testing.T) {
+	server := newFakeSSHServer(t)
+	factory := newFactory(t.Context(), time.Hour, time.Hour)
+	factory.handshakeTimeout = time.Second
+	client := factory.NewClient(newTestInput(t, server.addr))
+
+	server.setExecDelay(factory.handshakeTimeout + 200*time.Millisecond)
+	out := client.GetHostName(t.Context())
+	require.NoError(t, out.Err, "the handshake timeout must not stop a command")
+
+	server.setExecDelay(0)
+	out = client.GetHostName(t.Context())
+	require.NoError(t, out.Err)
+	require.Equal(t, 1, server.handshakes(), "both commands should use the same connection")
+}
+
+func Test_ConnectionPool_HangingHandshakeDoesNotBlockOtherServers(t *testing.T) {
+	addr, accepted := newHangingServer(t, neverAnswer)
+	otherServer := newFakeSSHServer(t)
+	factory := newFactory(t.Context(), time.Hour, time.Hour)
+	factory.handshakeTimeout = time.Hour
+	hangingClient := factory.NewClient(newTestInput(t, addr))
+	otherClient := factory.NewClient(newTestInput(t, otherServer.addr))
+
+	go hangingClient.GetHostName(t.Context())
+	<-accepted
+
+	// assert does not stop the test, so the output shows the result of all three calls.
+	assert.True(t, returnsInTime(factory.evictIdleConns),
+		"evictIdleConns should not wait for the handshake")
+	assert.True(t, returnsInTime(func() { factory.EvictConnectionsForIP("192.0.2.1") }),
+		"EvictConnectionsForIP should not wait for the handshake with another IP")
+	var out Output
+	require.True(t, returnsInTime(func() { out = otherClient.GetHostName(t.Context()) }),
+		"a command should not wait for the handshake with another server")
+	require.NoError(t, out.Err)
+}
+
+func Test_ConnectionPool_EvictsIdleConnectionAfterLockIsReleased(t *testing.T) {
+	server := newFakeSSHServer(t)
+	factory := newFactory(t.Context(), time.Millisecond, time.Hour)
+	client := factory.NewClient(newTestInput(t, server.addr)).(*sshClient)
+
+	out := client.GetHostName(t.Context())
+	require.NoError(t, out.Err)
+	pc := factory.getOrCreatePooledConn(client.connKey())
+	sshConn := pc.client
+	time.Sleep(10 * time.Millisecond) // the connection is idle now
+
+	pc.mu.Lock()
+	returned := returnsInTime(factory.evictIdleConns)
+	pc.mu.Unlock()
+	require.True(t, returned, "evictIdleConns should not wait for the lock")
+	factory.mu.RLock()
+	require.Len(t, factory.conns, 1, "evictIdleConns should skip a connection whose lock is taken")
+	factory.mu.RUnlock()
+	require.True(t, isConnAlive(sshConn))
+
+	factory.evictIdleConns()
+	factory.mu.RLock()
+	require.Empty(t, factory.conns)
+	factory.mu.RUnlock()
+	require.False(t, isConnAlive(sshConn), "evictIdleConns should close the idle connection")
 }
 
 // midCommandDropServer is a minimal in-process SSH server that accepts an
