@@ -67,7 +67,7 @@ You can now apply the upgrade by executing the following command:
 clusterctl upgrade apply --contract v1beta2
 ```
 
-Docs: [clusterctl upgrade plan](https://cluster-api.sigs.k8s.io/clusterctl/commands/upgrade.html)
+Docs: [clusterctl upgrade plan](https://cluster-api.sigs.k8s.io/reference/clusterctl/commands/upgrade.html)
 
 You might be surprised that for `infrastructure-hetzner`, you see the "Already up to date" message below "NEXT VERSION".
 
@@ -133,7 +133,7 @@ Check the health of your workload cluster with your preferred tools and ensure t
 
 ## External Cluster API Reference
 
-After upgrading cluster API, you may want to update the Kubernetes version of your controlplane and worker nodes. Those details can be found in the [Cluster API documentation](https://cluster-api.sigs.k8s.io/tasks/upgrading-clusters).
+After upgrading cluster API, you may want to update the Kubernetes version of your controlplane and worker nodes. Those details can be found in the [Cluster API documentation](https://cluster-api.sigs.k8s.io/user/guide/lifecycle/upgrades.html).
 
 > [!NOTE]
 > The update can be done on either management cluster or workload cluster separately as well.

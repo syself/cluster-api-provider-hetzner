@@ -60,7 +60,7 @@ To install Clusterctl, refer to the instructions available in the official Clust
 
 ### Initialize the management cluster
 
-Now that we’ve got clusterctl installed and all the prerequisites are in place, we can transform the Kubernetes cluster into a management cluster by using the `clusterctl init` command. More information about clusterctl can be found [here](https://cluster-api.sigs.k8s.io/clusterctl/commands/commands.html).
+Now that we’ve got clusterctl installed and all the prerequisites are in place, we can transform the Kubernetes cluster into a management cluster by using the `clusterctl init` command. More information about clusterctl can be found [here](https://cluster-api.sigs.k8s.io/reference/clusterctl/commands/commands.html).
 
 For the latest version:
 
