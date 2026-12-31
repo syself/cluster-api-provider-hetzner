@@ -222,6 +222,8 @@ const (
 	ServerNotFoundReason = "ServerNotFound"
 	// ServerHasNoIPv4Reason indicates that a bare metal server has no IPv4 address assigned.
 	ServerHasNoIPv4Reason = "ServerHasNoIPv4"
+	// RobotAPITimeoutReason indicates that the Robot API did not answer in time.
+	RobotAPITimeoutReason = "RobotAPITimeout"
 	// LinuxOnOtherDiskFoundReason indicates that the server can't be provisioned on the given WWN, since the reboot would fail.
 	LinuxOnOtherDiskFoundReason = "LinuxOnOtherDiskFound"
 	// WipeDiskFailedReason indicates that erasing the disks before provisioning failed.
@@ -671,6 +673,8 @@ const (
 	HetznerBareMetalHostServerNotFoundV1Beta2Reason = "ServerNotFound"
 	// HetznerBareMetalHostServerHasNoIPv4V1Beta2Reason indicates a bare metal server has no IPv4 address.
 	HetznerBareMetalHostServerHasNoIPv4V1Beta2Reason = "ServerHasNoIPv4"
+	// HetznerBareMetalHostRobotAPITimeoutV1Beta2Reason indicates the Robot API did not answer in time.
+	HetznerBareMetalHostRobotAPITimeoutV1Beta2Reason = "RobotAPITimeout"
 	// HetznerBareMetalHostLinuxOnOtherDiskFoundV1Beta2Reason indicates the server cannot be provisioned on the given WWN.
 	HetznerBareMetalHostLinuxOnOtherDiskFoundV1Beta2Reason = "LinuxOnOtherDiskFound"
 	// HetznerBareMetalHostWipingDiskFailedV1Beta2Reason indicates erasing the disks before provisioning failed.

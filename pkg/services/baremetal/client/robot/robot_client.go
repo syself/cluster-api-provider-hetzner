@@ -18,9 +18,11 @@ limitations under the License.
 package robotclient
 
 import (
+	"crypto/tls"
 	"net/http"
 	"regexp"
 	"runtime/debug"
+	"time"
 
 	"github.com/go-logr/logr"
 	hrobot "github.com/syself/hrobot-go"
@@ -29,6 +31,12 @@ import (
 
 	infrav1 "github.com/syself/cluster-api-provider-hetzner/api/v1beta1"
 )
+
+// requestTimeout is the timeout for one call to the Robot API, including the time to read the body.
+// Robot may still run a request after we stopped waiting for the answer. We would then send the same
+// request again, for example a second reboot. A short timeout would make this more likely, so we wait
+// for one minute.
+const requestTimeout = time.Minute
 
 // Client collects all methods used by the controller in the robot API.
 type Client interface {
@@ -75,8 +83,9 @@ func (lt *LoggingTransport) RoundTrip(req *http.Request) (resp *http.Response, e
 // NewClient creates new robot clients.
 func (f *factory) NewClient(creds Credentials) Client {
 	client := &http.Client{
+		Timeout: f.timeout,
 		Transport: &LoggingTransport{
-			roundTripper: http.DefaultTransport,
+			roundTripper: f.transport,
 			log:          ctrl.Log.WithName("robot-api"),
 		},
 	}
@@ -85,13 +94,29 @@ func (f *factory) NewClient(creds Credentials) Client {
 	}
 }
 
-type factory struct{}
+type factory struct {
+	timeout time.Duration
+	// transport is shared by all clients of this factory, so that they can reuse connections.
+	transport http.RoundTripper
+}
 
 var _ = Factory(&factory{})
 
-// NewFactory creates a new factory for HCloud clients.
+// NewFactory creates a new factory for Robot API clients.
 func NewFactory() Factory {
-	return &factory{}
+	return &factory{timeout: requestTimeout, transport: newTransport()}
+}
+
+// newTransport returns a transport that only uses HTTP/1.1. Robot also supports HTTP/2, but there Go
+// keeps using the same connection after a timeout. If that connection is dead, every retry times out
+// too. With HTTP/1.1, Go closes the connection after a timeout and the retry can use a new one.
+func newTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
+	// The TLS config from Clone still offers HTTP/2 to the server, so we replace it.
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	return transport
 }
 
 var _ = Client(&realHetznerRobotClient{})
