@@ -222,7 +222,7 @@ var _ = Describe("actionRegistering with hardware-info.sh", func() {
 			helpers.WithConsumerRef(),
 		)
 		sshMock := registeringSSHMockWithHardwareInfo(registeringStorageStdOut, hardwareInfo)
-		service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		return host, service
 	}
 
