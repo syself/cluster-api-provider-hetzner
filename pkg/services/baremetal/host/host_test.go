@@ -348,7 +348,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{StdOut: "rescue"})
 		sshMock.On("GetInstallImageState", mock.Anything).Return(sshclient.InstallImageStateRunning, nil)
 
-		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.InstallImage = infrav1.InstallImage{
 			Image: infrav1.Image{Name: "img", URL: "https://example.com/img.tar.gz"},
 		}
@@ -367,7 +367,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		sshMock.On("StateOfCustomProvisioner", mock.Anything).Return(sshclient.CustomProvisionerStateRunning, "", nil)
 		sshMock.On("ReadOutputJSON", mock.Anything).Return("", nil).Once()
 
-		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 
 		res := svc.actionImageInstalling(ctx)
@@ -390,7 +390,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		robot := robotmock.Client{}
 		robot.On("SetBMServerName", mock.Anything, infrav1.BareMetalHostNamePrefix+host.Spec.ConsumerRef.Name).Return(nil, nil)
 
-		svc := newTestService(host, &robot, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, &robot, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 
 		res := svc.actionImageInstalling(ctx)
@@ -412,7 +412,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		sshMock.On("StateOfCustomProvisioner", mock.Anything).Return(sshclient.CustomProvisionerStateFinishedSuccessfully, "LOGFILE-CONTENT", nil)
 		sshMock.On("ReadOutputJSON", mock.Anything).Return("", fmt.Errorf("ssh connection lost")).Once()
 
-		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 
 		res := svc.actionImageInstalling(ctx)
@@ -426,7 +426,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		sshMock.On("StateOfCustomProvisioner", mock.Anything).Return(sshclient.CustomProvisionerStateFailed, "some logs", nil)
 		sshMock.On("ReadOutputJSON", mock.Anything).Return("", nil).Once()
 
-		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 		res := svc.actionImageInstalling(ctx)
 		Expect(res).To(BeAssignableToTypeOf(actionStop{}))
@@ -448,7 +448,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		robot := robotmock.Client{}
 		robot.On("SetBMServerName", mock.Anything, infrav1.BareMetalHostNamePrefix+host.Spec.ConsumerRef.Name).Return(nil, nil)
 
-		svc := newTestService(host, &robot, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, &robot, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 
 		res := svc.actionImageInstalling(ctx)
@@ -470,7 +470,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{StdOut: "rescue"})
 		sshMock.On("StateOfCustomProvisioner", mock.Anything).Return(sshclient.CustomProvisionerStateNotStarted, "", nil)
 
-		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 		commandPath := filepath.Join(baremetalCustomProvisionerDir, customProvisioner.Command)
 		sshMock.On("StartCustomProvisioner", mock.Anything, commandPath, customProvisioner.URL, mock.Anything, svc.scope.Hostname(), []string{"nvme1n1"}).Return(0, "", nil)
@@ -501,7 +501,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{StdOut: "rescue"})
 		sshMock.On("StateOfCustomProvisioner", mock.Anything).Return(sshclient.CustomProvisionerStateNotStarted, "", nil)
 
-		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner.DeviceStringType = infrav1.DeviceStringTypeWWN
 		svc.scope.HetznerBareMetalHost.Spec.RootDeviceHints = &infrav1.RootDeviceHints{
@@ -532,7 +532,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{StdOut: "rescue"})
 		sshMock.On("StateOfCustomProvisioner", mock.Anything).Return(sshclient.CustomProvisionerStateNotStarted, "", nil)
 
-		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner.DeviceStringType = infrav1.DeviceStringTypeWWN
 		// RootDeviceHints has no WWN set — empty list
@@ -553,7 +553,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{StdOut: "rescue"})
 		sshMock.On("StateOfCustomProvisioner", mock.Anything).Return(sshclient.CustomProvisionerStateNotStarted, "", nil)
 
-		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 		commandPath := filepath.Join(baremetalCustomProvisionerDir, customProvisioner.Command)
 		sshMock.On("StartCustomProvisioner", mock.Anything, commandPath, customProvisioner.URL, mock.Anything, svc.scope.Hostname(), []string{"nvme1n1"}).Return(7, "boom", nil)
@@ -591,7 +591,7 @@ var _ = Describe("actionImageInstalling (customProvisioner)", func() {
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{StdOut: "rescue"})
 		sshMock.On("StateOfCustomProvisioner", mock.Anything).Return(sshclient.CustomProvisionerStateRunning, "", nil)
 
-		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		svc := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		svc.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = customProvisioner
 
 		res := svc.actionImageInstalling(ctx)
@@ -1334,7 +1334,7 @@ var _ = Describe("actionPreparing", func() {
 		service := newTestService(
 			host,
 			&robotMock,
-			bmmock.NewSSHFactory(sshMock, sshMock, sshMock),
+			bmmock.NewSSHFactory(sshMock, sshMock),
 			helpers.GetDefaultSSHSecret(osSSHKeyName, "default"),
 			helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"),
 		)
@@ -1378,7 +1378,7 @@ var _ = Describe("actionPreparing", func() {
 		service := newTestService(
 			host,
 			&robotMock,
-			bmmock.NewSSHFactory(sshMock, sshMock, sshMock),
+			bmmock.NewSSHFactory(sshMock, sshMock),
 			helpers.GetDefaultSSHSecret(osSSHKeyName, "default"),
 			helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"),
 		)
@@ -1421,7 +1421,7 @@ var _ = Describe("actionPreparing", func() {
 		service := newTestService(
 			host,
 			&robotMock,
-			bmmock.NewSSHFactory(sshMock, sshMock, sshMock),
+			bmmock.NewSSHFactory(sshMock, sshMock),
 			helpers.GetDefaultSSHSecret(osSSHKeyName, "default"),
 			helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"),
 		)
@@ -1903,7 +1903,7 @@ var _ = Describe("actionRegistering", func() {
 				)
 			}
 			sshMock := registeringSSHMock(tc.storageStdOut)
-			service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+			service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 			if tc.customProvisioner {
 				service.scope.HetznerBareMetalMachine.Spec.InstallImage = infrav1.InstallImage{}
 				service.scope.HetznerBareMetalMachine.Spec.CustomProvisioner = infrav1.CustomProvisioner{Swraid: ptr.To[int32](1)}
@@ -2003,7 +2003,7 @@ var _ = Describe("actionRegistering", func() {
 			robotMock := robotmock.Client{}
 			robotMock.On("GetBootRescue", mock.Anything).Return(&models.Rescue{Active: false}, nil)
 
-			service := newTestService(host, &robotMock, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+			service := newTestService(host, &robotMock, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 
 			actResult := service.actionRegistering(ctx)
 			Expect(actResult).Should(BeAssignableToTypeOf(actionContinue{}))
@@ -2037,7 +2037,7 @@ var _ = Describe("actionRegistering", func() {
 		sshMock := &sshmock.Client{}
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{Err: timeout})
 
-		service := newTestService(host, &robotmock.Client{}, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		service := newTestService(host, &robotmock.Client{}, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 
 		actResult := service.actionRegistering(ctx)
 
@@ -2068,7 +2068,7 @@ var _ = Describe("actionRegistering", func() {
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{StdOut: "not-rescue"})
 		robotMock := &robotmock.Client{}
 
-		service := newTestService(host, robotMock, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		service := newTestService(host, robotMock, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 
 		Expect(service.actionRegistering(ctx)).To(BeAssignableToTypeOf(actionStop{}))
 
@@ -2118,7 +2118,7 @@ var _ = Describe("actionRegistering check RAID", func() {
 		)
 		host.Spec.RootDeviceHints.WWN = "wwn1"
 		service := newTestService(host, nil, bmmock.NewSSHFactory(
-			sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+			sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 		service.scope.HetznerBareMetalMachine.Spec.InstallImage = infrav1.InstallImage{
 			Swraid: ptr.To[int32](1),
 		}
@@ -2163,7 +2163,7 @@ NAME="nvme1n1" LABEL="" FSTYPE="" TYPE="disk" HCTL="" MODEL="SAMSUNG MZVLB512HAJ
 		}
 
 		sshMock := registeringSSHMock(storageStdOut)
-		service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 
 		service.actionRegistering(ctx)
 
@@ -2194,7 +2194,7 @@ NAME="nvme1n1" LABEL="" FSTYPE="" TYPE="disk" HCTL="" MODEL="SAMSUNG MZVLB512HAJ
 NAME="nvme1n1" LABEL="" FSTYPE="" TYPE="disk" HCTL="" MODEL="SAMSUNG MZVLB512HAJQ-00000" VENDOR="" SERIAL="S3W8NX0N811178" SIZE="512110190592" WWN="eui.0025388801b4dff2" ROTA="0"`
 
 		sshMock := registeringSSHMock(newStorageStdOut)
-		service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 
 		actResult := service.actionRegistering(ctx)
 
@@ -2334,7 +2334,7 @@ var _ = Describe("actionEnsureProvisioned", func() {
 			robotMock := robotmock.Client{}
 			robotMock.On("SetBMServerName", mock.Anything, infrav1.BareMetalHostNamePrefix+host.Spec.ConsumerRef.Name).Return(nil, nil)
 
-			service := newTestService(host, &robotMock, bmmock.NewSSHFactory(sshMock, oldSSHMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
+			service := newTestService(host, &robotMock, bmmock.NewSSHFactory(oldSSHMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
 			service.scope.HetznerBareMetalMachine.Spec.SSHSpec.PortAfterInstallImage = ptr.To(portAfterInstallImage)
 
 			actResult := service.actionEnsureProvisioned(ctx)
@@ -2508,7 +2508,7 @@ var _ = Describe("actionEnsureProvisioned", func() {
 		robotMock := robotmock.Client{}
 		robotMock.On("SetBMServerName", mock.Anything, infrav1.BareMetalHostNamePrefix+host.Spec.ConsumerRef.Name).Return(nil, nil)
 
-		service := newTestService(host, &robotMock, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
+		service := newTestService(host, &robotMock, bmmock.NewSSHFactory(sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
 		service.scope.HetznerBareMetalMachine.Spec.SSHSpec.PortAfterInstallImage = ptr.To(portAfterInstallImage)
 
 		// the error is still returned, and the cloud-init output is recorded in an event
@@ -2537,7 +2537,7 @@ var _ = Describe("actionEnsureProvisioned", func() {
 		sshMock := &sshmock.Client{}
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{Err: timeout})
 
-		service := newTestService(host, &robotmock.Client{}, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
+		service := newTestService(host, &robotmock.Client{}, bmmock.NewSSHFactory(sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
 		service.scope.HetznerBareMetalMachine.Spec.SSHSpec.PortAfterInstallImage = ptr.To(portAfterInstallImage)
 
 		actResult := service.actionEnsureProvisioned(ctx)
@@ -2568,7 +2568,7 @@ var _ = Describe("actionEnsureProvisioned", func() {
 		sshMock := &sshmock.Client{}
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{Err: syscall.ECONNREFUSED})
 
-		service := newTestService(host, &robotmock.Client{}, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
+		service := newTestService(host, &robotmock.Client{}, bmmock.NewSSHFactory(sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
 		service.scope.HetznerBareMetalMachine.Spec.SSHSpec.PortAfterInstallImage = ptr.To(portAfterInstallImage)
 
 		Expect(service.actionEnsureProvisioned(ctx)).To(BeAssignableToTypeOf(actionContinue{}))
@@ -2599,7 +2599,7 @@ var _ = Describe("actionEnsureProvisioned", func() {
 		sshMock := &sshmock.Client{}
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{Err: syscall.ECONNREFUSED})
 
-		service := newTestService(host, &robotmock.Client{}, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
+		service := newTestService(host, &robotmock.Client{}, bmmock.NewSSHFactory(sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), nil)
 		service.scope.HetznerBareMetalMachine.Spec.SSHSpec.PortAfterInstallImage = ptr.To(portAfterInstallImage)
 
 		for run := 1; run <= 3; run++ {
@@ -2670,7 +2670,7 @@ var _ = Describe("actionProvisioned NoSSHAfterInstallImage=false", func() {
 			sshMock.On("GetHostName", mock.Anything).Return(hostNameOutput)
 			sshMock.On("Reboot", mock.Anything).Return(sshclient.Output{})
 
-			service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+			service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 			service.scope.HetznerBareMetalMachine.Spec.SSHSpec.PortAfterInstallImage = ptr.To[int32](23)
 
 			actResult := service.actionProvisioned(ctx)
@@ -2753,7 +2753,7 @@ var _ = Describe("actionProvisioned NoSSHAfterInstallImage=false", func() {
 		host.Status.NodeBootID = fakeBootID
 
 		sshMock := &sshmock.Client{}
-		service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		service := newTestService(host, nil, bmmock.NewSSHFactory(sshMock, sshMock), helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 
 		Expect(service.actionProvisioned(ctx)).To(BeAssignableToTypeOf(actionStop{}))
 		Expect(host.Status.ErrorType).To(Equal(infrav1.ErrorTypeFatal))
@@ -2976,7 +2976,7 @@ var _ = Describe("power cycle", func() {
 		sshMock := &sshmock.Client{}
 		sshMock.On("GetHostName", mock.Anything).Return(sshclient.Output{})
 
-		service := newTestService(host, robotMock, bmmock.NewSSHFactory(sshMock, sshMock, sshMock),
+		service := newTestService(host, robotMock, bmmock.NewSSHFactory(sshMock, sshMock),
 			helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 
 		Expect(service.actionPreparing(context.Background())).To(BeAssignableToTypeOf(actionComplete{}))
@@ -3100,7 +3100,7 @@ var _ = Describe("power cycle", func() {
 		host := newPowerCycleHost(powerCycleRebootTypes, infrav1.RebootTypePowerLong, time.Now().Add(-10*time.Second))
 		robotMock := newRobotMock(robotOperatingStatusShutOff)
 		sshMock := &sshmock.Client{}
-		service := newTestService(host, robotMock, bmmock.NewSSHFactory(sshMock, sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
+		service := newTestService(host, robotMock, bmmock.NewSSHFactory(sshMock, sshMock), nil, helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 
 		Expect(service.actionRegistering(context.Background())).To(BeAssignableToTypeOf(actionContinue{}))
 
@@ -3113,7 +3113,7 @@ var _ = Describe("power cycle", func() {
 		host := newPowerCycleHost(powerCycleRebootTypes, infrav1.RebootTypePowerLong, time.Now().Add(-10*time.Second))
 		robotMock := newRobotMock(robotOperatingStatusShutOff)
 		sshMock := &sshmock.Client{}
-		service := newTestService(host, robotMock, bmmock.NewSSHFactory(sshMock, sshMock, sshMock),
+		service := newTestService(host, robotMock, bmmock.NewSSHFactory(sshMock, sshMock),
 			helpers.GetDefaultSSHSecret(osSSHKeyName, "default"), helpers.GetDefaultSSHSecret(rescueSSHKeyName, "default"))
 
 		Expect(service.actionEnsureProvisioned(context.Background())).To(BeAssignableToTypeOf(actionContinue{}))
