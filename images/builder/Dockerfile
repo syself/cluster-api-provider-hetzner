@@ -47,10 +47,10 @@ RUN apk add --no-cache \
 # --- end of Wolfi
 
 # Install Lychee
-FROM docker.io/lycheeverse/lychee:0.24.2 AS lychee
+FROM docker.io/lycheeverse/lychee:0.25.0 AS lychee
 
 # Install Hadolint
-FROM docker.io/hadolint/hadolint:v2.15.1-alpine@sha256:a1d49ae1a4e83c1dbad26b8c1ad7588c8bd1e04f4866b34ad3cac50335198552 AS hadolint
+FROM docker.io/hadolint/hadolint:v2.20.0-alpine@sha256:dd1bdb0186e7a2afea2a32f3fbb06b7ae401bd498e7f115fd5c820ab0e6bb519 AS hadolint
 
 ############################
 # Caph Build Image Base #
