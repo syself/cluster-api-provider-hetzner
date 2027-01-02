@@ -407,6 +407,38 @@ func (s *Service) reconcileServices(ctx context.Context, lb *hcloud.LoadBalancer
 		}
 	}
 
+	// update existing extra services whose protocol or destination port differs from the spec
+	seenExtraPorts := make(map[int]struct{}, len(extraServicesSpec))
+	for _, serviceInSpec := range extraServicesSpec {
+		listenPort := int(serviceInSpec.ListenPort)
+		if listenPort == 0 || listenPort == kubeAPIServicePort {
+			continue
+		}
+		if _, seen := seenExtraPorts[listenPort]; seen {
+			continue
+		}
+		seenExtraPorts[listenPort] = struct{}{}
+
+		existingService, exists := existingServicesByPort[listenPort]
+		if !exists {
+			continue
+		}
+
+		updateOpts, needsUpdate := extraServiceUpdateOpts(existingService, wantServiceListenPortsMap[listenPort])
+		if !needsUpdate {
+			continue
+		}
+
+		if err := s.scope.HCloudClient.UpdateServiceOnLoadBalancer(ctx, lb, listenPort, updateOpts); err != nil {
+			// return immediately on rate limit
+			hcloudutil.HandleRateLimitExceeded(s.scope.HetznerCluster, s.scope.EventRecorder, err, "UpdateServiceOnLoadBalancer")
+			multierr = errors.Join(multierr, fmt.Errorf("failed to update service on load balancer (listenPort=%d): %w", listenPort, err))
+			if hcloud.IsError(err, hcloud.ErrorCodeRateLimitExceeded) {
+				return reconcile.Result{}, multierr
+			}
+		}
+	}
+
 	if requeueForProxyProtocol {
 		return reconcile.Result{RequeueAfter: 2 * time.Minute}, multierr
 	}
@@ -484,6 +516,26 @@ func (s *Service) reconcileServices(ctx context.Context, lb *hcloud.LoadBalancer
 		}
 	}
 	return reconcile.Result{}, multierr
+}
+
+// extraServiceUpdateOpts builds the update options needed to reconcile observed with desired,
+// and reports whether any field differs. Fields left unset in desired (empty protocol or zero
+// destination port, which stored v1beta1 objects allow) are not compared and are omitted.
+func extraServiceUpdateOpts(observed hcloud.LoadBalancerService, desired infrav1.LoadBalancerServiceSpec) (hcloud.LoadBalancerUpdateServiceOpts, bool) {
+	var opts hcloud.LoadBalancerUpdateServiceOpts
+	var changed bool
+
+	if desired.Protocol != "" && hcloud.LoadBalancerServiceProtocol(desired.Protocol) != observed.Protocol {
+		opts.Protocol = hcloud.LoadBalancerServiceProtocol(desired.Protocol)
+		changed = true
+	}
+
+	if desired.DestinationPort != 0 && int(desired.DestinationPort) != observed.DestinationPort {
+		opts.DestinationPort = ptr.To(int(desired.DestinationPort))
+		changed = true
+	}
+
+	return opts, changed
 }
 
 func (s *Service) createLoadBalancer(ctx context.Context) (*hcloud.LoadBalancer, error) {

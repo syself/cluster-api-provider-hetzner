@@ -18,6 +18,7 @@ package loadbalancer
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	conditions "sigs.k8s.io/cluster-api/util/conditions"
@@ -834,4 +836,325 @@ func TestReconcileServices_HealthCheckMigration_NoControlPlaneMachines_SwitchesI
 	require.NotNil(t, capturedOpts.HealthCheck.Port)
 	require.Equal(t, testLBDestPort, *capturedOpts.HealthCheck.Port)
 	mockClient.AssertExpectations(t)
+}
+
+func TestReconcileServices_ExtraServiceDestinationPortChanged_UpdatesInPlace(t *testing.T) {
+	const extraListenPort = 8080
+	const oldDestPort = 8081
+	const newDestPort = 9090
+
+	hetznerCluster := newTestHetznerCluster()
+	hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+		{Protocol: "tcp", ListenPort: extraListenPort, DestinationPort: newDestPort},
+	}
+
+	mockClient := &mocks.Client{}
+	svc := newTestService(t, hetznerCluster, mockClient)
+	hcloudLB := &hcloud.LoadBalancer{
+		Services: []hcloud.LoadBalancerService{
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: testKubeAPIListenPort, DestinationPort: testLBDestPort},
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: extraListenPort, DestinationPort: oldDestPort},
+		},
+	}
+
+	var capturedOpts hcloud.LoadBalancerUpdateServiceOpts
+	mockClient.On("UpdateServiceOnLoadBalancer", mock.Anything, hcloudLB, extraListenPort, mock.Anything).
+		Run(func(args mock.Arguments) {
+			capturedOpts = args.Get(3).(hcloud.LoadBalancerUpdateServiceOpts)
+		}).
+		Return(nil).Once()
+
+	res, err := svc.reconcileServices(context.Background(), hcloudLB)
+	require.NoError(t, err)
+	require.Zero(t, res)
+	require.Empty(t, capturedOpts.Protocol)
+	require.NotNil(t, capturedOpts.DestinationPort)
+	require.Equal(t, newDestPort, *capturedOpts.DestinationPort)
+	require.Nil(t, capturedOpts.Proxyprotocol)
+	require.Nil(t, capturedOpts.HealthCheck)
+	mockClient.AssertExpectations(t)
+}
+
+func TestReconcileServices_ExtraServiceProtocolChanged_UpdatesInPlace(t *testing.T) {
+	const extraListenPort = 8080
+	const extraDestPort = 8081
+
+	hetznerCluster := newTestHetznerCluster()
+	hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+		{Protocol: "http", ListenPort: extraListenPort, DestinationPort: extraDestPort},
+	}
+
+	mockClient := &mocks.Client{}
+	svc := newTestService(t, hetznerCluster, mockClient)
+	hcloudLB := &hcloud.LoadBalancer{
+		Services: []hcloud.LoadBalancerService{
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: testKubeAPIListenPort, DestinationPort: testLBDestPort},
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: extraListenPort, DestinationPort: extraDestPort},
+		},
+	}
+
+	var capturedOpts hcloud.LoadBalancerUpdateServiceOpts
+	mockClient.On("UpdateServiceOnLoadBalancer", mock.Anything, hcloudLB, extraListenPort, mock.Anything).
+		Run(func(args mock.Arguments) {
+			capturedOpts = args.Get(3).(hcloud.LoadBalancerUpdateServiceOpts)
+		}).
+		Return(nil).Once()
+
+	res, err := svc.reconcileServices(context.Background(), hcloudLB)
+	require.NoError(t, err)
+	require.Zero(t, res)
+	require.Equal(t, hcloud.LoadBalancerServiceProtocolHTTP, capturedOpts.Protocol)
+	require.Nil(t, capturedOpts.DestinationPort)
+	require.Nil(t, capturedOpts.Proxyprotocol)
+	require.Nil(t, capturedOpts.HealthCheck)
+	mockClient.AssertExpectations(t)
+}
+
+func TestReconcileServices_ExtraServiceProtocolAndDestinationPortChanged_UpdatesInPlace(t *testing.T) {
+	const extraListenPort = 8080
+
+	hetznerCluster := newTestHetznerCluster()
+	hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+		{Protocol: "https", ListenPort: extraListenPort, DestinationPort: 9443},
+	}
+
+	mockClient := &mocks.Client{}
+	svc := newTestService(t, hetznerCluster, mockClient)
+	hcloudLB := &hcloud.LoadBalancer{
+		Services: []hcloud.LoadBalancerService{
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: testKubeAPIListenPort, DestinationPort: testLBDestPort},
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: extraListenPort, DestinationPort: 8081},
+		},
+	}
+
+	var capturedOpts hcloud.LoadBalancerUpdateServiceOpts
+	mockClient.On("UpdateServiceOnLoadBalancer", mock.Anything, hcloudLB, extraListenPort, mock.Anything).
+		Run(func(args mock.Arguments) {
+			capturedOpts = args.Get(3).(hcloud.LoadBalancerUpdateServiceOpts)
+		}).
+		Return(nil).Once()
+
+	res, err := svc.reconcileServices(context.Background(), hcloudLB)
+	require.NoError(t, err)
+	require.Zero(t, res)
+	require.Equal(t, hcloud.LoadBalancerServiceProtocolHTTPS, capturedOpts.Protocol)
+	require.NotNil(t, capturedOpts.DestinationPort)
+	require.Equal(t, 9443, *capturedOpts.DestinationPort)
+	mockClient.AssertExpectations(t)
+}
+
+func TestReconcileServices_ExtraServiceMatchesLive_NoUpdateCall(t *testing.T) {
+	const extraListenPort = 8080
+	const extraDestPort = 8081
+
+	hetznerCluster := newTestHetznerCluster()
+	hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+		{Protocol: "tcp", ListenPort: extraListenPort, DestinationPort: extraDestPort},
+	}
+
+	mockClient := &mocks.Client{}
+	svc := newTestService(t, hetznerCluster, mockClient)
+	hcloudLB := &hcloud.LoadBalancer{
+		Services: []hcloud.LoadBalancerService{
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: testKubeAPIListenPort, DestinationPort: testLBDestPort},
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: extraListenPort, DestinationPort: extraDestPort},
+		},
+	}
+
+	res, err := svc.reconcileServices(context.Background(), hcloudLB)
+	require.NoError(t, err)
+	require.Zero(t, res)
+	mockClient.AssertExpectations(t)
+}
+
+// TestReconcileServices_ExtraServiceUnsetFields_Ignored verifies that fields left empty in a
+// stored v1beta1 LoadBalancerServiceSpec (empty protocol or zero destinationPort) are neither
+// treated as drift nor sent in UpdateServiceOnLoadBalancer.
+func TestReconcileServices_ExtraServiceUnsetFields_Ignored(t *testing.T) {
+	const extraListenPort = 8080
+	const liveDestPort = 8081
+
+	newLiveLB := func() *hcloud.LoadBalancer {
+		return &hcloud.LoadBalancer{
+			Services: []hcloud.LoadBalancerService{
+				{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: testKubeAPIListenPort, DestinationPort: testLBDestPort},
+				{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: extraListenPort, DestinationPort: liveDestPort},
+			},
+		}
+	}
+
+	t.Run("both unset makes no update call", func(t *testing.T) {
+		hetznerCluster := newTestHetznerCluster()
+		hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+			{ListenPort: extraListenPort},
+		}
+
+		mockClient := &mocks.Client{}
+		svc := newTestService(t, hetznerCluster, mockClient)
+
+		res, err := svc.reconcileServices(context.Background(), newLiveLB())
+		require.NoError(t, err)
+		require.Zero(t, res)
+		mockClient.AssertExpectations(t)
+	})
+
+	t.Run("unset protocol still updates changed destinationPort", func(t *testing.T) {
+		hetznerCluster := newTestHetznerCluster()
+		hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+			{ListenPort: extraListenPort, DestinationPort: 9090},
+		}
+
+		mockClient := &mocks.Client{}
+		svc := newTestService(t, hetznerCluster, mockClient)
+		hcloudLB := newLiveLB()
+
+		var capturedOpts hcloud.LoadBalancerUpdateServiceOpts
+		mockClient.On("UpdateServiceOnLoadBalancer", mock.Anything, hcloudLB, extraListenPort, mock.Anything).
+			Run(func(args mock.Arguments) {
+				capturedOpts = args.Get(3).(hcloud.LoadBalancerUpdateServiceOpts)
+			}).
+			Return(nil).Once()
+
+		res, err := svc.reconcileServices(context.Background(), hcloudLB)
+		require.NoError(t, err)
+		require.Zero(t, res)
+		require.Empty(t, capturedOpts.Protocol)
+		require.NotNil(t, capturedOpts.DestinationPort)
+		require.Equal(t, 9090, *capturedOpts.DestinationPort)
+		mockClient.AssertExpectations(t)
+	})
+
+	t.Run("unset destinationPort still updates changed protocol", func(t *testing.T) {
+		hetznerCluster := newTestHetznerCluster()
+		hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+			{ListenPort: extraListenPort, Protocol: "http"},
+		}
+
+		mockClient := &mocks.Client{}
+		svc := newTestService(t, hetznerCluster, mockClient)
+		hcloudLB := newLiveLB()
+
+		var capturedOpts hcloud.LoadBalancerUpdateServiceOpts
+		mockClient.On("UpdateServiceOnLoadBalancer", mock.Anything, hcloudLB, extraListenPort, mock.Anything).
+			Run(func(args mock.Arguments) {
+				capturedOpts = args.Get(3).(hcloud.LoadBalancerUpdateServiceOpts)
+			}).
+			Return(nil).Once()
+
+		res, err := svc.reconcileServices(context.Background(), hcloudLB)
+		require.NoError(t, err)
+		require.Zero(t, res)
+		require.Equal(t, hcloud.LoadBalancerServiceProtocolHTTP, capturedOpts.Protocol)
+		require.Nil(t, capturedOpts.DestinationPort)
+		mockClient.AssertExpectations(t)
+	})
+}
+
+func TestReconcileServices_ExtraServiceMatchingKubeAPIPort_DoesNotOverwriteKubeAPIService(t *testing.T) {
+	hetznerCluster := newTestHetznerCluster()
+	hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+		{Protocol: "http", ListenPort: testKubeAPIListenPort, DestinationPort: 9999},
+	}
+
+	mockClient := &mocks.Client{}
+	svc := newTestService(t, hetznerCluster, mockClient)
+	hcloudLB := &hcloud.LoadBalancer{
+		Services: []hcloud.LoadBalancerService{
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: testKubeAPIListenPort, DestinationPort: testLBDestPort},
+		},
+	}
+
+	res, err := svc.reconcileServices(context.Background(), hcloudLB)
+	require.NoError(t, err)
+	require.Zero(t, res)
+	mockClient.AssertExpectations(t)
+}
+
+func TestReconcileServices_ProxyProtocolMigration_MachinesNotReady_StillUpdatesExtraServices(t *testing.T) {
+	const extraListenPort = 8080
+	const newDestPort = 9090
+
+	mockClient := &mocks.Client{}
+	svc := newProxyMigrationService(t, mockClient,
+		controlPlaneMachineForProxy("cp-1", true),
+		controlPlaneMachineForProxy("cp-2", false),
+	)
+	svc.scope.HetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+		{Protocol: "tcp", ListenPort: extraListenPort, DestinationPort: newDestPort},
+	}
+	hcloudLB := &hcloud.LoadBalancer{
+		Services: []hcloud.LoadBalancerService{
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: testKubeAPIListenPort, DestinationPort: testLBDestPort, Proxyprotocol: false},
+			{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: extraListenPort, DestinationPort: 8081},
+		},
+	}
+
+	var capturedOpts hcloud.LoadBalancerUpdateServiceOpts
+	mockClient.On("UpdateServiceOnLoadBalancer", mock.Anything, hcloudLB, extraListenPort, mock.Anything).
+		Run(func(args mock.Arguments) {
+			capturedOpts = args.Get(3).(hcloud.LoadBalancerUpdateServiceOpts)
+		}).
+		Return(nil).Once()
+
+	res, err := svc.reconcileServices(context.Background(), hcloudLB)
+	require.NoError(t, err)
+	require.Equal(t, 2*time.Minute, res.RequeueAfter)
+	require.NotNil(t, capturedOpts.DestinationPort)
+	require.Equal(t, newDestPort, *capturedOpts.DestinationPort)
+	mockClient.AssertExpectations(t)
+}
+
+func TestReconcileServices_ExtraServiceUpdateErrors(t *testing.T) {
+	t.Run("joins non-rate-limit errors and continues remaining updates", func(t *testing.T) {
+		hetznerCluster := newTestHetznerCluster()
+		hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+			{Protocol: "tcp", ListenPort: 8080, DestinationPort: 9080},
+			{Protocol: "tcp", ListenPort: 8081, DestinationPort: 9081},
+		}
+
+		mockClient := &mocks.Client{}
+		svc := newTestService(t, hetznerCluster, mockClient)
+		hcloudLB := &hcloud.LoadBalancer{
+			Services: []hcloud.LoadBalancerService{
+				{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: testKubeAPIListenPort, DestinationPort: testLBDestPort},
+				{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: 8080, DestinationPort: 8080},
+				{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: 8081, DestinationPort: 8081},
+			},
+		}
+
+		updateErr := errors.New("boom")
+		mockClient.On("UpdateServiceOnLoadBalancer", mock.Anything, hcloudLB, 8080, mock.Anything).Return(updateErr).Once()
+		mockClient.On("UpdateServiceOnLoadBalancer", mock.Anything, hcloudLB, 8081, mock.Anything).Return(nil).Once()
+
+		_, err := svc.reconcileServices(context.Background(), hcloudLB)
+		require.ErrorIs(t, err, updateErr)
+		mockClient.AssertExpectations(t)
+	})
+
+	t.Run("returns immediately on rate limit", func(t *testing.T) {
+		hetznerCluster := newTestHetznerCluster()
+		hetznerCluster.Spec.ControlPlaneLoadBalancer.ExtraServices = []infrav1.LoadBalancerServiceSpec{
+			{Protocol: "tcp", ListenPort: 8080, DestinationPort: 9080},
+			{Protocol: "tcp", ListenPort: 8081, DestinationPort: 9081},
+		}
+
+		mockClient := &mocks.Client{}
+		svc := newTestService(t, hetznerCluster, mockClient)
+		svc.scope.EventRecorder = record.NewFakeRecorder(10)
+		hcloudLB := &hcloud.LoadBalancer{
+			Services: []hcloud.LoadBalancerService{
+				{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: testKubeAPIListenPort, DestinationPort: testLBDestPort},
+				{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: 8080, DestinationPort: 8080},
+				{Protocol: hcloud.LoadBalancerServiceProtocolTCP, ListenPort: 8081, DestinationPort: 8081},
+			},
+		}
+
+		rateLimitErr := hcloud.Error{Code: hcloud.ErrorCodeRateLimitExceeded, Message: "rate limit exceeded"}
+		mockClient.On("UpdateServiceOnLoadBalancer", mock.Anything, hcloudLB, 8080, mock.Anything).Return(rateLimitErr).Once()
+
+		_, err := svc.reconcileServices(context.Background(), hcloudLB)
+		require.Error(t, err)
+		require.True(t, hcloud.IsError(err, hcloud.ErrorCodeRateLimitExceeded))
+		mockClient.AssertExpectations(t)
+	})
 }
