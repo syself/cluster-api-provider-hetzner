@@ -87,6 +87,8 @@ You can find a documentation of goverter here: https://goverter.jmattheis.de/
 // goverter:extend deprecatedStrFromDeprecationSchema
 // goverter:extend deprecatedTimeFromDeprecationSchema
 // goverter:extend deprecatedTimePtrSchemaFromDeprecation
+// goverter:extend inferenceTokenFromInt64
+// goverter:extend int64FromInferenceToken
 type converter interface {
 
 	// goverter:map Error.Code ErrorCode
@@ -443,6 +445,22 @@ type converter interface {
 	SchemaFromStorageBoxSubaccountResetPasswordOpts(StorageBoxSubaccountResetPasswordOpts) schema.StorageBoxSubaccountResetPasswordRequest
 	SchemaFromStorageBoxSubaccountUpdateAccessSettingsOpts(StorageBoxSubaccountUpdateAccessSettingsOpts) schema.StorageBoxSubaccountUpdateAccessSettingsRequest
 	SchemaFromStorageBoxSubaccountChangeHomeDirectoryOpts(StorageBoxSubaccountChangeHomeDirectoryOpts) schema.StorageBoxSubaccountChangeHomeDirectoryRequest
+
+	// InferenceModel
+	InferenceModelFromSchema(model schema.InferenceModel) *InferenceModel
+	SchemaFromInferenceModel(model *InferenceModel) schema.InferenceModel
+
+	// InferenceToken
+	InferenceTokenFromSchema(model schema.InferenceToken) *InferenceToken
+	SchemaFromInferenceToken(model *InferenceToken) schema.InferenceToken
+	SchemaFromInferenceTokenModel(model *InferenceTokenModel) schema.InferenceTokenModel
+	SchemaFromInferenceTokenCreateOpts(InferenceTokenCreateOpts) schema.InferenceTokenCreateRequest
+	SchemaFromInferenceTokenUpdateOpts(InferenceTokenUpdateOpts) schema.InferenceTokenUpdateRequest
+	InferenceTokenModelFromSchema(model schema.InferenceTokenModel) *InferenceTokenModel
+
+	// InferenceTokenType
+	InferenceTokenTypeFromSchema(model schema.InferenceTokenType) *InferenceTokenType
+	SchemaFromInferenceTokenType(model *InferenceTokenType) schema.InferenceTokenType
 }
 
 func schemaActionErrorFromAction(a Action) *schema.ActionError {
@@ -472,7 +490,7 @@ func networkFromFloatingIPSchema(s schema.FloatingIP) *net.IPNet {
 }
 
 func ipFromPrimaryIPSchema(s schema.PrimaryIP) net.IP {
-	if s.Type == string(FloatingIPTypeIPv4) {
+	if s.Type == string(PrimaryIPTypeIPv4) {
 		return net.ParseIP(s.IP)
 	}
 	ip, _, _ := net.ParseCIDR(s.IP)
@@ -480,7 +498,7 @@ func ipFromPrimaryIPSchema(s schema.PrimaryIP) net.IP {
 }
 
 func networkFromPrimaryIPSchema(s schema.PrimaryIP) *net.IPNet {
-	if s.Type == string(FloatingIPTypeIPv4) {
+	if s.Type == string(PrimaryIPTypeIPv4) {
 		return nil
 	}
 	_, n, _ := net.ParseCIDR(s.IP)
@@ -823,7 +841,7 @@ func floatingIPTypePricingFromSchema(s schema.Pricing) []FloatingIPTypePricing {
 }
 
 func primaryIPPricingFromSchema(s schema.Pricing) []PrimaryIPPricing {
-	p := make([]PrimaryIPPricing, len(s.FloatingIPs))
+	p := make([]PrimaryIPPricing, len(s.PrimaryIPs))
 	for i, primaryIPType := range s.PrimaryIPs {
 		var pricings = make([]PrimaryIPTypePricing, len(primaryIPType.Prices))
 		for i, price := range primaryIPType.Prices {
@@ -1150,10 +1168,10 @@ func mapStorageBoxWeekdayPtrToIntPtr(w *time.Weekday) *int {
 	}
 
 	if *w == time.Sunday {
-		return Ptr(7)
+		return new(7)
 	}
 
-	return Ptr(int(*w))
+	return new(int(*w))
 }
 
 func mapStorageBoxIntPtrToWeekdayPtr(i *int) *time.Weekday {
@@ -1162,10 +1180,10 @@ func mapStorageBoxIntPtrToWeekdayPtr(i *int) *time.Weekday {
 	}
 
 	if *i == 7 {
-		return Ptr(time.Sunday)
+		return new(time.Sunday)
 	}
 
-	return Ptr(time.Weekday(*i))
+	return new(time.Weekday(*i))
 }
 
 // hcloud.DatacenterServerTypes is not nullable but *schema.DatacenterServerTypes is.
@@ -1174,5 +1192,16 @@ func schemaPtrFromDatacenterServerTypes(dst DatacenterServerTypes) *schema.Datac
 	if dst.Available == nil && dst.AvailableForMigration == nil && dst.Supported == nil {
 		return nil
 	}
-	return Ptr(schemaFromDatacenterServerTypes(dst))
+	return new(schemaFromDatacenterServerTypes(dst))
+}
+
+func inferenceTokenFromInt64(id int64) *InferenceToken {
+	return &InferenceToken{ID: id}
+}
+
+func int64FromInferenceToken(it *InferenceToken) int64 {
+	if it == nil {
+		return 0
+	}
+	return it.ID
 }

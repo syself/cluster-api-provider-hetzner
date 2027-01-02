@@ -6,12 +6,20 @@ import (
 )
 
 type Dependencies struct {
-	deps map[string]int
+	deps        map[string]int
+	buildConfig *build.Context
+	importDirs  importDirs
 }
 
 func NewDependencies(path string, maxDepth int) (Dependencies, error) {
+	return newDependencies(path, maxDepth, &build.Default, nil)
+}
+
+func newDependencies(path string, maxDepth int, buildConfig *build.Context, dirs importDirs) (Dependencies, error) {
 	d := Dependencies{
-		deps: map[string]int{},
+		deps:        map[string]int{},
+		buildConfig: buildConfig,
+		importDirs:  dirs,
 	}
 
 	if maxDepth == 0 {
@@ -39,7 +47,7 @@ func (d Dependencies) Dependencies() map[string]int {
 }
 
 func (d Dependencies) seedWithDepsForPackageAtPath(path string) error {
-	pkg, err := build.ImportDir(path, 0)
+	pkg, err := d.buildConfig.ImportDir(path, 0)
 	if err != nil {
 		return err
 	}
@@ -61,9 +69,8 @@ func (d Dependencies) addDepsForDepth(depth int) {
 }
 
 func (d Dependencies) addDepsForDep(dep string, depth int) {
-	pkg, err := build.ImportDir(dep, 0)
+	pkg, err := d.buildConfig.ImportDir(dep, 0)
 	if err != nil {
-		println(err.Error())
 		return
 	}
 	d.resolveAndAdd(pkg.Imports, depth)
@@ -71,12 +78,16 @@ func (d Dependencies) addDepsForDep(dep string, depth int) {
 
 func (d Dependencies) resolveAndAdd(deps []string, depth int) {
 	for _, dep := range deps {
-		pkg, err := build.Import(dep, ".", 0)
-		if err != nil {
-			continue
+		pkg, err := d.buildConfig.Import(dep, ".", 0)
+		dir := pkg.Dir
+		if err != nil && dir == "" {
+			// the directory where the package would appear is watched like any other dependency, so the suite runs once it does
+			dir = d.importDirs.dirFor(dep)
+		} else if d.importDirs != nil && !pkg.Goroot {
+			d.importDirs[dep] = dir
 		}
-		if !pkg.Goroot && (!matchesGinkgoOrGomega(pkg.Dir) || matchesGinkgoIntegration(pkg.Dir)) {
-			d.addDepIfNotPresent(pkg.Dir, depth)
+		if dir != "" && !pkg.Goroot && (!matchesGinkgoOrGomega(dir) || matchesGinkgoIntegration(dir)) {
+			d.addDepIfNotPresent(dir, depth)
 		}
 	}
 }

@@ -3,6 +3,7 @@ package types
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -24,12 +25,7 @@ func matchLabelAction(label string) LabelFilter {
 
 func matchLabelRegexAction(regex *regexp.Regexp) LabelFilter {
 	return func(labels []string) bool {
-		for i := range labels {
-			if regex.MatchString(labels[i]) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(labels, regex.MatchString)
 	}
 }
 
@@ -435,6 +431,9 @@ func tokenize(input string) func() (*treeNode, error) {
 		case '/':
 			i += 1
 			value, n := consumeUntil("/")
+			if i+n >= len(runes) {
+				return &treeNode{}, GinkgoErrors.SyntaxErrorParsingLabelFilter(input, i-1, "Missing closing '/' in regular expression.")
+			}
 			i += n + 1
 			node.token, node.value = lfTokenRegexp, value
 		default:
