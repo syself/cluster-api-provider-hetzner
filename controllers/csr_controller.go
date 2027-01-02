@@ -108,6 +108,13 @@ func (r *GuestCSRReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		condition.Reason = "CSRTooOld"
 		condition.Status = "True"
 		condition.Message = "csr ist too old"
+		r.EventRecorder.Eventf(
+			certificateSigningRequest,
+			corev1.EventTypeWarning,
+			condition.Reason,
+			"csr for %q is too old",
+			certificateSigningRequest.Spec.Username,
+		)
 	} else {
 		// get machine addresses from corresponding machine
 		machineAddresses, isHCloudMachine, err := r.getMachineAddresses(ctx, certificateSigningRequest)
@@ -190,13 +197,15 @@ func (r *GuestCSRReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 			certificateSigningRequest.Spec.Username, err)
 	}
 
-	r.EventRecorder.Eventf(
-		certificateSigningRequest,
-		corev1.EventTypeNormal,
-		"CSRApproved",
-		"approved csr for %q",
-		certificateSigningRequest.Spec.Username,
-	)
+	if condition.Type == certificatesv1.CertificateApproved {
+		r.EventRecorder.Eventf(
+			certificateSigningRequest,
+			corev1.EventTypeNormal,
+			"CSRApproved",
+			"approved csr for %q",
+			certificateSigningRequest.Spec.Username,
+		)
+	}
 	return reconcile.Result{}, nil
 }
 
