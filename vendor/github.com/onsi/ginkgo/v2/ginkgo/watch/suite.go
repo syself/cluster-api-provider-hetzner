@@ -2,6 +2,7 @@ package watch
 
 import (
 	"fmt"
+	"go/build"
 	"math"
 	"time"
 
@@ -17,7 +18,11 @@ type Suite struct {
 }
 
 func NewSuite(suite internal.TestSuite, maxDepth int, sharedPackageHashes *PackageHashes) (*Suite, error) {
-	deps, err := NewDependencies(suite.Path, maxDepth)
+	return newSuite(suite, maxDepth, sharedPackageHashes, &build.Default, nil)
+}
+
+func newSuite(suite internal.TestSuite, maxDepth int, sharedPackageHashes *PackageHashes, buildConfig *build.Context, dirs importDirs) (*Suite, error) {
+	deps, err := newDependencies(suite.Path, maxDepth, buildConfig, dirs)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +51,7 @@ func (s *Suite) Delta() float64 {
 func (s *Suite) MarkAsRunAndRecomputedDependencies(maxDepth int) error {
 	s.RunTime = time.Now()
 
-	deps, err := NewDependencies(s.Suite.Path, maxDepth)
+	deps, err := newDependencies(s.Suite.Path, maxDepth, s.Dependencies.buildConfig, s.Dependencies.importDirs)
 	if err != nil {
 		return err
 	}
